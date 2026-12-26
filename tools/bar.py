@@ -425,7 +425,8 @@ def part_cost(k, run):
             else: time.sleep(0.1)
         got[what] = (cycles(run.p.pid) - a) / (time.time() - b) * 100; drew[what] = counts(run)[had + 1:]
     print("      of one core: " + ", ".join(f"{n} {v:.2f} %" for n, v in got.items()) + f"; built in some seconds each: {drew}")
-    check("cost: the mouse over the empty bar builds nothing, and over the page it does", drew["bar"] and max(drew["bar"]) <= max(drew["still"] + [1]) and max(drew["page"] + [0]) > 3, drew)
+    # A few come when the mouse gets there, all in one second as a rule; what counts is that they do not go on.
+    check("cost: the mouse over the empty bar builds nothing, and over the page it does", drew["bar"] and sum(drew["bar"]) <= sum(drew["still"]) + 4 and max(drew["page"] + [0]) > 3, drew)
 
 
 def part_close(k, run):
