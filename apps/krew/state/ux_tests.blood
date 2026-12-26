@@ -944,6 +944,15 @@ test "moving someone into another call checks the rights and asks Discord" {
     assert !bot.can_move_to(2, 204) && !bot.move_to_call(2, 204) && ux_mail(bot).len() == 0
 }
 
+/// No entry of a page lies over another, with those that stand over both columns as wide as they are.
+priv fn nothing_covered(a: App) {
+    let all: Vec<(f32, f32, f32, f32)> = [(a.entry_x(x.0), x.1, if a.form.entries[x.0].kind.wide() { a.span_w() } else { a.field_w() }, x.2) for x in a.form.view]
+    for i in 0..all.len() { for j in 0..i {
+        let (p, q) = (all[i], all[j])
+        assert p.0 + p.2 <= q.0 || q.0 + q.2 <= p.0 || p.1 + p.3 <= q.1 || q.1 + q.3 <= p.1
+    } }
+}
+
 test "on the pages of the settings what belongs together lies on one card, and nothing beside it" {
     provide { Meter.Fixed } {
         let a = App { w: 1366.0, h: 768.0, signed: true }
@@ -973,6 +982,23 @@ test "on the pages of the settings what belongs together lies on one card, and n
                 let right = b.entry_x(i) > 0.0
                 let on = b.form.cards.any { c => c.2 == right && y >= c.0 && y + h <= c.0 + c.1 }
                 assert on != (kind is .Head | .Note | .Looks | .Sign)
+            }
+            nothing_covered(b)
+        }
+        // Whatever stands over both columns, and wherever on the page, nothing lies under it.
+        for wide in [1700.0f32, 1920.0, 2560.0] {
+            for lang in 0..3 {
+                let c = App { w: wide, h: 1032.0, signed: true }
+                c.cards.here = true
+                c.prefs.lang = lang.to_u8()
+                c.speak()
+                c.prefs.newer = true
+                c.prefs.newer_is = "v99.0.0"
+                for (page, _, _) in PAGES { c.open_page(page); c.arrange_form(); nothing_covered(c) }
+                c.open_page(.Look)
+                c.form.entries.insert(0, flag("calm", "Before what is wide", "", false)) catch { _ => {} }
+                c.arrange_form()
+                nothing_covered(c)
             }
         }
         // The corner is chosen by a click into it.

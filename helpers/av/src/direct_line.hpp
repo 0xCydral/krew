@@ -210,6 +210,7 @@ class Inlet {
     int64_t key_asked_ = 0;
     int64_t least_[2] = {kFar, kFar}, least_from_ = 0;  // the quickest way across, of the last ten seconds
     int64_t hold_us_ = 200000, need_us_ = 0;
+    int64_t sound_wait_us_ = 0, sound_moved_us_ = 0;  // from when a sound was made, by their clock, to when it is handed on, by ours
     int rtt_ms_ = 80;
     double loss_ = 0;
     int64_t shown_us_ = 0, shown_at_ = 0;

@@ -144,7 +144,7 @@ static void packets()
 
 static void voice()
 {
-    Voice v;
+    Voice v(upto(2));
     uint16_t seq = uint16_t(rnd());
     uint32_t time = rnd();
     int64_t now = 1000000;

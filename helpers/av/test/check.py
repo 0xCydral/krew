@@ -746,6 +746,17 @@ def voice_buffer():
     r = subprocess.run([out], capture_output=True, text=True)
     ok(r.returncode == 0, r.stdout)
 
+@test
+def direct_sound_line():
+    """What the ear gets of a sound straight from a friend, on lines that are uneven or that others use too, in made-up time (direct_sim.cpp)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.join(FOLDER, "direct_sim")
+    flags = subprocess.run(["pkg-config", "--cflags", "--libs", "opus", "libsodium", "libcrypto"], capture_output=True, text=True, check=True).stdout.split()
+    subprocess.run(["c++", "-std=c++20", "-O2", "-I", os.path.join(here, "../src"), *(os.path.join(here, f) for f in ("direct_sim.cpp", "../src/direct_line.cpp", "../src/congestion.cpp", "../src/voice.cpp", "../src/rtp.cpp")),
+                    *flags, "-lpthread", "-o", out], check=True)
+    r = subprocess.run([out, "sound"], capture_output=True, text=True)
+    ok(r.returncode == 0, r.stdout)
+
 # ---- pictures in calls
 
 def sees(h, key, red=(.1, .9), blue=(.9, .9)):
@@ -1078,6 +1089,174 @@ def sound_choosing():
         ok(e["ok"], "the choosing of programs:", e.get("why"))
     finally:
         h.close()
+
+def breaks(pcm, hz):
+    """Where a tone does not go on evenly, in hundredths of a second: too soft, or its phase jumped. `hz` must not be a whole number
+    of swings in a hundredth of a second, or a cut of some whole hundredths would not be heard."""
+    import cmath
+    turn = [cmath.exp(-2j * math.pi * hz * i / 48000) for i in range(480)]
+    part = [sum(a * b for a, b in zip(pcm[i:i + 480], turn)) / 240 * cmath.exp(-2j * math.pi * hz * i / 48000) for i in range(0, len(pcm) - 479, 480)]
+    usual = sorted(map(abs, part))[len(part) // 2]
+    if usual < 1e-4: return list(range(len(part)))
+    return [i for i in range(1, len(part)) if abs(part[i]) < 0.8 * usual or abs(part[i - 1]) >= 0.8 * usual and abs(cmath.phase(part[i] / part[i - 1])) > 0.25]
+
+def where(broken):
+    """The breaks that lie together as one: from when, and for how long."""
+    runs = []
+    for i in broken:
+        if runs and i - runs[-1][1] < 10: runs[-1][1] = i
+        else: runs.append([i, i])
+    return ", ".join(f"{a / 100:.2f} s for {(b - a + 1) * 10} ms" for a, b in runs[:20]) or "none"
+
+def hurry(pid):
+    """A process and those it started, and this test: before everything that has no hurry."""
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", f"$a = @({pid}, {os.getpid()}); do {{ $n = $a.Count; $a = @($a) + @(Get-CimInstance Win32_Process | ? {{ $_.ParentProcessId -eq {pid} }} | % {{ $_.ProcessId }}) | sort -Unique }} while ($a.Count -ne $n); $a | % {{ (Get-Process -Id $_).PriorityClass = 'High' }}"], capture_output=True, text=True)
+    ok(done.returncode == 0 and not done.stderr.strip(), "priority", done.stderr[-300:])
+
+def stream_sound_whole():
+    """Windows: the sound of a shared screen has no holes, also while programs come and go and a game takes the whole computer."""
+    HEARD, _ = OUTPUTS
+    probe = Helper(BINARY, FOLDER)
+    try: probe.do("devices"); devices = probe.wait(on="devices")
+    finally: probe.close()
+    heard = next((d for d in devices["outputs"] if HEARD.lower() in d["name"].lower()), None)
+    ok(heard, "KREW_AV_TEST_OUTPUT names no output")
+    from window import TestWindow
+    win = TestWindow(title="krew-av whole sound", x=80, y=80)
+    src = os.path.join(FOLDER, "sound_source.txt")
+    with open(src, "w") as f: f.write("m:\n")
+    s = server(); s.groups["900"] = 899
+    a = b = None; tones = []; busy = []
+    try:
+        a = person("1", env={"KREW_AV_TEST_WINDOW": f"{win.hwnd}", "KREW_AV_TEST_SOUND": heard["id"], "KREW_AV_TEST_SOUND_SOURCE": src}, decoy=True); b = person("2")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=5, sound=True)
+        ok(a.wait(on="sharing", what="screen", id="mine", timeout=6)["is"])
+        join(b, s, room="900", kind="stream", id="theirs", group="899")
+        b.wait(on="video", user="1", timeout=6)
+        b.do("look", id="theirs", user="1", on=True, w=400, h=300)
+        A, _ = tone_player(HEARD, 710); tones.append(A)
+        hears(b, 710, seconds=1.0, pure=0.95); time.sleep(1)
+        found = {}
+        def listen(name, during):
+            at = b.heard_from(); during(); n = (b.heard_from() - at) / 8 / 48000; found[name] = breaks(b.heard(at, n), 710)
+            print(f"note: {name}: {len(found[name])} breaks: {where(found[name])}", flush=True)
+        def come_and_go():
+            for hz in (1100, 1300, 1700, 1900, 2300):
+                p, _ = tone_player(HEARD, hz); time.sleep(1.6); stop_tones([p]); time.sleep(0.8)
+        def game(above=0):
+            for _ in range((os.cpu_count() or 4) + 1): busy.append(subprocess.Popen([sys.executable, "-c", "while True: pass"], creationflags=above))
+            time.sleep(12)
+            for p in busy: p.kill()
+        listen("nothing else", lambda: time.sleep(8 if SLOW < 6 else 60 * SLOW))
+        listen("programs come and go", come_and_go)
+        listen("the computer is busy", game)
+        # The game's own sound does not wait for the game, and neither does the computer of who listens; all else here does.
+        for h in (tones[0].pid, b.p.pid): hurry(h)
+        listen("a game goes before everything else", lambda: game(0x8000))      # ABOVE_NORMAL_PRIORITY_CLASS
+        with open(os.path.join(FOLDER, "u1.log"), errors="replace") as f: said = [l.strip() for l in f if "ran dry" in l or "left out" in l]
+        if said: print(f"note: {len(said)} times: {said[:6]}", flush=True)
+        ok(all(len(x) <= 1 for x in found.values()), "the sound has holes", {k: len(v) for k, v in found.items()})
+    finally:
+        for p in busy: p.kill()
+        stop_tones(tones)
+        for h in (a, b): close_helper(h)
+        s.close(); win.close()
+
+def stream_sound_clocks():
+    """Windows: the clock of the sound card and ours go apart, one way or the other, and nothing of a shared sound is missing or left out."""
+    HEARD, _ = OUTPUTS
+    probe = Helper(BINARY, FOLDER)
+    try: probe.do("devices"); devices = probe.wait(on="devices")
+    finally: probe.close()
+    heard = next((d for d in devices["outputs"] if HEARD.lower() in d["name"].lower()), None)
+    ok(heard, "KREW_AV_TEST_OUTPUT names no output")
+    from window import TestWindow
+    win = TestWindow(title="krew-av clocks", x=80, y=80)
+    src = os.path.join(FOLDER, "sound_source.txt")
+    with open(src, "w") as f: f.write("m:\n")
+    s = server(); tones, all_, pairs = [], [], []
+    try:
+        A, _ = tone_player(HEARD, 710); tones.append(A)
+        for i, (wrong, room) in enumerate(((-1000, "900"), (1000, "910"))):
+            s.groups[room] = int(room) - 1
+            a = person(str(2 * i + 1), env={"KREW_AV_TEST_WINDOW": f"{win.hwnd}", "KREW_AV_TEST_SOUND": heard["id"], "KREW_AV_TEST_SOUND_SOURCE": src, "KREW_AV_TEST_CLOCK": str(wrong)}, decoy=True); all_.append(a)
+            b = person(str(2 * i + 2)); all_.append(b); pairs.append((wrong, a, b))
+            join(a, s, room=room, kind="stream", own=True, id="mine", group=str(int(room) - 1))
+            a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=5, sound=True)
+            ok(a.wait(on="sharing", what="screen", id="mine", timeout=6)["is"])
+            join(b, s, room=room, kind="stream", id="theirs", group=str(int(room) - 1))
+            b.wait(on="video", user=a.user, timeout=6)
+            b.do("look", id="theirs", user=a.user, on=True, w=400, h=300)
+        for _, _, b in pairs: hears(b, 710, seconds=1.0, pure=0.95)
+        time.sleep(1); at = [b.heard_from() for _, _, b in pairs]
+        time.sleep(110)                                # at 1000 millionths a tenth of a second
+        took = [b.heard(k, 109) for (_, _, b), k in zip(pairs, at)]      # all of it before any is looked at: that work would hold up our own Discord
+        found = []
+        for (wrong, a, b), pcm in zip(pairs, took):
+            found.append(breaks(pcm, 710))
+            with open(os.path.join(FOLDER, a.name + ".log"), errors="replace") as f: said = [l.strip() for l in f if "ran dry" in l or "left out" in l]
+            print(f"note: a clock {wrong} millionths wrong: {len(found[-1])} breaks: {where(found[-1])}; {said[:4]}", flush=True)
+        # Where the whole computer stood still, both have it at the same moment, and no clock is to blame.
+        alone = [[i for i in x if not any(abs(i - k) < 30 for k in y)] for x, y in (found, found[::-1])]
+        ok(not any(alone) and all(len(x) <= 3 for x in found), "the sound has holes", [len(x) for x in found])
+    finally:
+        stop_tones(tones)
+        for h in all_: close_helper(h)
+        s.close(); win.close()
+
+def stream_sound_large():
+    """Windows: the same beside a large picture, straight from a friend and by Discord, on a line that is not perfect, and with a game beside it."""
+    import directkit
+    HEARD, _ = OUTPUTS
+    probe = Helper(BINARY, FOLDER)
+    try: probe.do("devices"); devices = probe.wait(on="devices")
+    finally: probe.close()
+    heard = next((d for d in devices["outputs"] if HEARD.lower() in d["name"].lower()), None)
+    ok(heard, "KREW_AV_TEST_OUTPUT names no output")
+    src = os.path.join(FOLDER, "sound_source.txt")
+    with open(src, "w") as f: f.write("m:\n")
+    plain = directkit.Helper
+    directkit.Helper = lambda *a, **k: plain(*a, **k, decoy=k.get("name") == "p0")     # as in person(..., decoy=True)
+    os.environ["DIRECT_WINDOW"] = os.environ.get("SOUND_WINDOW", "1920x1080")
+    r = None; tones = []; busy = []
+    try:
+        r = directkit.StreamRoom(BINARY, FOLDER, group=11, line=True, env={"KREW_AV_TEST_SOUND": heard["id"], "KREW_AV_TEST_SOUND_SOURCE": src})
+        a, b = r.parties; r.net.rate[0], r.net.rtt = 60e6, 0.03
+        w, h = map(int, os.environ["DIRECT_WINDOW"].split("x"))
+        A, _ = tone_player(HEARD, 710); tones.append(A)
+        r.share(sound=True, w=w, h=h, fps=60)
+        b.h.do("look", id="theirs", user="1", on=True, w=w, h=h)
+        r.wait_way(b, "direct", timeout=20)
+        end = time.monotonic() + 5
+        while not (r.watch(b) or {}).get("sound") and time.monotonic() < end: time.sleep(0.1)
+        ok(r.watch(b)["sound"], "no sound directly", r.watch(b))
+        time.sleep(3); found = {}
+        def listen(name, during):
+            since = len(b.h.events); at = b.h.heard_from(); during(); n = (b.h.heard_from() - at) / 8 / 48000; found[name] = breaks(b.h.heard(at, n), 710)
+            ways = [w["way"] for e in b.h.all(since=since, on="direct") for w in e["watches"]]
+            print(f"note: {name}: {len(found[name])} breaks: {where(found[name])}, by {[x for i, x in enumerate(ways) if not i or ways[i - 1] != x]}, {len(b.h.all(since=since, on='frame')) / 8:.0f} pictures a second", flush=True)
+        def game():
+            for _ in range((os.cpu_count() or 4) + 1): busy.append(subprocess.Popen([sys.executable, "-c", "while True: pass"]))
+            time.sleep(8)
+            for p in busy: p.kill()
+        def lossy():
+            r.net.loss = 0.02; time.sleep(8); r.net.loss = 0
+        listen("direct", lambda: time.sleep(8))
+        listen("direct, 2 % lost", lossy)
+        def others():                                  # somebody else fills the line for a while, and leaves it again
+            for rtt, secs in ((0.03, 2), (0.19, 11), (0.03, 5)): r.net.rtt = rtt; time.sleep(secs)
+        listen("direct, others use the line", others)
+        listen("direct, busy", game)
+        r.net.cut(True); time.sleep(4)
+        listen("by Discord", lambda: time.sleep(8))
+        listen("by Discord, busy", game)
+        ok(all(len(x) <= 2 for x in found.values()), "the sound has holes", {k: len(v) for k, v in found.items()})
+    finally:
+        directkit.Helper = plain
+        for p in busy: p.kill()
+        stop_tones(tones)
+        if r: r.close()
 
 # The two outputs that stream_sound may play on, each named by a part of its name.
 OUTPUTS = tuple(os.environ.get(x, "").strip() for x in ("KREW_AV_TEST_OUTPUT", "KREW_AV_TEST_OTHER_OUTPUT"))
@@ -2298,7 +2477,8 @@ def direct_sound():
         time.sleep(4)
         pcm = b.h.heard(at)
         pure = tone(pcm, 700)[0]
-        ok(pure > 0.97, "with loss it is only so pure:", pure)
+        # A little less than before the loss, for while the pictures are held longer it plays 0.3 % slower.
+        ok(pure > 0.94, "with loss it is only so pure:", pure)
         step = 480
         level = [max(abs(v) for v in pcm[k:k + step]) for k in range(0, len(pcm) - step, step)]
         holes = sum(v < 0.1 for v in level)
@@ -2370,11 +2550,14 @@ def main():
         tests["window_auto"] = window_auto
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
+        tests["stream_sound_whole"] = stream_sound_whole
+        tests["stream_sound_large"] = stream_sound_large
+        tests["stream_sound_clocks"] = stream_sound_clocks
         import socket
         tests["direct_unasked"] = direct_unasked
         if QEMU not in socket.gethostbyname_ex(socket.gethostname())[2]: skip["direct_unasked"] = "only in the Windows made for tests: elsewhere it would send into a real network"
-        if not all(OUTPUTS): skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
-    if not shutil.which("c++"): skip["line_control"] = skip["voice_buffer"] = "no c++ here; it says the same on every computer"
+        if not all(OUTPUTS): skip["stream_sound_clocks"] = skip["stream_sound_large"] = skip["stream_sound_whole"] = skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
+    if not shutil.which("c++"): skip["line_control"] = skip["voice_buffer"] = skip["direct_sound_line"] = "no c++ here; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
@@ -2394,7 +2577,7 @@ def main():
     room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
     heavy_room = threading.Semaphore(1) if WINDOWS else None
     heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share",
-             "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "stream_sound"}
+             "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "stream_sound", "stream_sound_whole", "stream_sound_large", "stream_sound_clocks"}
     def go(name):
         if name in skip:
             print(f"skip {name} ({skip[name]})", flush=True)

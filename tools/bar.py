@@ -4,7 +4,7 @@
     tools/bar.py path/to/krew.exe [FOLDER FOR PICTURES [PART ...]]
 
 It takes the mouse, the keyboard and the screen while it runs, so it is only for a Windows that nobody sits at (it wants KREW_TEST_MACHINE=1).
-Parts: look names hits move edges large snap menu press typing whole native teams contrast touch taskbar sizes screens cost close; all of them when none is named.
+Parts: look names hits move edges large pages snap menu press typing whole native teams contrast touch taskbar sizes screens cost close; all of them when none is named.
 """
 import ctypes, os, re, subprocess, sys, threading, time
 from ctypes import wintypes as w
@@ -208,6 +208,16 @@ def part_large(k, run):
     check("large: pulled down by the bar it is as large as before, under the mouse", not k.large and close_to((k.rect[2] - k.rect[0], k.rect[3] - k.rect[1]), (a[2] - a[0], a[3] - a[1])) and k.rect[0] < x + 60 < k.rect[2] and 0 < y + 200 - k.rect[1] < 60 * k.k, (a, k.rect, (x, y)))
 
 
+def part_pages(k, run):
+    """Every page of the settings in a window as large as the screen, for the eye: there they have two columns."""
+    front(k); k.place(200, 120, 1240 * k.k, 800 * k.k); click(*k.bare(), times=2); until(lambda: k.large, 2); time.sleep(0.6); keys("ctrl", "comma"); time.sleep(1.2)
+    i = k.inside; w, h = (i[2] - i[0]) / k.k, (i[3] - i[1]) / k.k - BAR
+    check("pages: the window is large enough for two columns", w >= 1700, w)
+    wide = min(max(w * 0.71, 1240), 1480); high = min(max(h - 100, 680), h - 40, 1040)
+    for n in range(7): click(*k.at((w - wide) / 2 + 120, BAR + (h - high) / 2 + 66 + 38 * n + 18)); time.sleep(0.7); k.shot(f"page{n}")
+    keys("esc"); time.sleep(0.4); click(*k.bare(), times=2); time.sleep(0.6)
+
+
 def part_snap(k, run):
     a = k.place(200, 120, 1240 * k.k, 800 * k.k); front(k); area = k.screen[1]; half = (area[0] + area[2]) // 2
     keys("win", "left"); time.sleep(1.0); keys("esc"); time.sleep(0.4); s = k.seen
@@ -281,11 +291,11 @@ def part_whole(k, run):
 
 def part_teams(k, run):
     """The look with a bar of its own, of 48: the three buttons stand in that one."""
-    k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(621, 301)); time.sleep(0.9); keys("esc"); time.sleep(0.8); go(*k.at(600, 400)); time.sleep(0.4); k.shot("teams")
+    k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(621, 201)); time.sleep(0.9); keys("esc"); time.sleep(0.8); go(*k.at(600, 400)); time.sleep(0.4); k.shot("teams")
     got = [k.hit(*k.at(x, y)) for x, y in ((-115, 40), (-69, 40), (-23, 40), (250, 40), (500, 24), (-160, 24), (300, 60))]
     check("teams: its bar moves the window, and its search and what stands at its right take the mouse", got == ["minimise", "maximise", "close", "caption", "client", "client", "client"], got)
     a = k.rect; click(*k.at(250, 24), times=2); check("teams: a double click makes it large", until(lambda: k.large, 2)); time.sleep(0.6); check("teams: and nothing is cut off", full(k), (k.inside, k.screen[1])); k.shot("teams-large"); click(*k.at(250, 24), times=2); check("teams: and back", until(lambda: k.rect == a, 2), (a, k.rect)); time.sleep(0.4)
-    front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(505, 301)); time.sleep(0.9); keys("esc"); time.sleep(0.8); k.shot("blood-again"); check("teams: back in the first look the bar is as before", k.hit(*k.bare()) == "caption" and k.hit(*k.at(300, 40)) == "client", (k.hit(*k.bare()), k.hit(*k.at(300, 40))))
+    front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(505, 201)); time.sleep(0.9); keys("esc"); time.sleep(0.8); k.shot("blood-again"); check("teams: back in the first look the bar is as before", k.hit(*k.bare()) == "caption" and k.hit(*k.at(300, 40)) == "client", (k.hit(*k.bare()), k.hit(*k.at(300, 40))))
 
 
 class CONTRAST(ctypes.Structure): _fields_ = [("cb", w.UINT), ("flags", w.DWORD), ("scheme", w.LPWSTR)]
@@ -299,11 +309,11 @@ def part_contrast(k, run):
 
 def part_native(k, run):
     """The switch in Settings, Look; its place is that of a window of 1240 by 830."""
-    a = k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.2); k.shot("settings"); flag = (999, 664)
+    a = k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.2); k.shot("settings"); flag = (999, 638)
     click(*k.at(*flag)); went = until(lambda: k.inside[1] - k.rect[1] >= 28 * k.k, 2); time.sleep(0.6); k.shot("native")
     check("native: the switch in Settings brings Windows' own title at once, and the window does not move", went and k.rect == a, (a, k.rect, k.inside)); check("native: and Krew's bar is gone", k.hit(*k.at(300, 4)) == "client", k.hit(*k.at(300, 4)))
     # The page is lower by one bar and smaller by the other, so the switch stands half of that higher in what is left.
-    x, y = k.at(999, 649); click(x, y); back = until(lambda: k.inside[1] == k.rect[1], 2); time.sleep(0.5); k.shot("again")
+    x, y = k.at(999, 623); click(x, y); back = until(lambda: k.inside[1] == k.rect[1], 2); time.sleep(0.5); k.shot("again")
     check("native: and gone again at once", back and k.rect == a, (k.rect, k.inside)); keys("esc"); time.sleep(0.4)
 
 
@@ -424,13 +434,13 @@ def part_close(k, run):
     front(k); go(*k.at(300, 300)); time.sleep(0.4); x, y = k.knob(2); im = k.shot(box=(int(x - 16 * k.k), int(y - 10 * k.k), int(x - 13 * k.k), int(y))).convert("RGB").getpixel((1, 3)); check("close: and its button is not lit then", im[0] < 100, im)
 
 
-ORDER = ["look", "names", "hits", "move", "edges", "large", "snap", "menu", "press", "typing", "whole", "native", "teams", "contrast", "touch", "taskbar", "cost", "sizes", "screens", "close"]
+ORDER = ["look", "names", "hits", "move", "edges", "large", "pages", "snap", "menu", "press", "typing", "whole", "native", "teams", "contrast", "touch", "taskbar", "cost", "sizes", "screens", "close"]
 
 
 def main():
     for n, a, r in (("MonitorFromWindow", [w.HWND, w.DWORD], w.HANDLE), ("GetMonitorInfoW", [w.HANDLE, ctypes.c_void_p], w.BOOL), ("FindWindowW", [w.LPCWSTR, w.LPCWSTR], w.HWND), ("GetForegroundWindow", [], w.HWND), ("ClientToScreen", [w.HWND, ctypes.c_void_p], w.BOOL)):
         f = getattr(user32, n); f.argtypes, f.restype = a, r
-    port, log = t.free_port(), os.path.join(t.work.name, "server.log"); server = subprocess.Popen([sys.executable, os.path.join(t.here, "fake_discord.py"), str(port), log])
+    port, log = t.free_port(), os.path.join(t.work.name, "server.log"); server = subprocess.Popen([sys.executable, os.path.join(t.here, "fake_discord.py"), str(port), log, *(["spanish"] if sys.argv[3:] == ["pages"] else [])])  # alone it is seen in the longer language
     run = t.Run("bar", port)
     try:
         until(lambda: t.socket.socket().connect_ex(("127.0.0.1", port)) == 0, 10); run.launch(); m = run.open_main(20); check("start: the window is there", m, run.said_text())

@@ -18,6 +18,9 @@ constexpr int64_t kFrozenUs = 100000;
 constexpr size_t kMostComing = 400, kMostRoom = 48 << 20;
 constexpr int64_t kLongHole = 12;
 constexpr int64_t kToEar = 30000;  // what Voice keeps waiting of a sound that comes evenly
+// How fast the sound follows when the pictures are held longer or shorter, millionths of a second in one: slower than Voice can
+// play slower, or what waits there runs dry. A word that comes a little beside its picture is not noticed, a hole is.
+constexpr int64_t kSoundFollows = 2000, kSoundJumps = 500000;
 constexpr uint32_t kFarAhead = 2000, kLastNumber = 0xFFF00000;
 
 size_t pieces_of(size_t size) { return (size + kPiece - 1) / kPiece; }
@@ -417,6 +420,7 @@ void Inlet::sound(const uint8_t* p, size_t n, int64_t now)
         no_sound_.clear();
         number = be16(p + 1) + 65536;
         next_sound_ = last_sound_ = -1;
+        sound_moved_us_ = 0;
     }
     if (next_sound_ < 0) next_sound_ = last_sound_ = number;
     no_sound_.erase(number);
@@ -432,8 +436,12 @@ bool Inlet::next_sound(Sound& out, int64_t now)
 {
     if (sounds_.empty()) return false;
     auto it = sounds_.begin();
-    // In step with the picture that was taken at the same time.
-    if (now < it->second.at_us + offset() + hold_us_ - kToEar) return false;
+    // In step with the picture that was taken at the same time, or on the way there.
+    int64_t want = offset() + hold_us_ - kToEar, off = want - sound_wait_us_;
+    int64_t most = std::clamp<int64_t>(now - sound_moved_us_, 0, 1000000) * kSoundFollows / 1000000;
+    if (!sound_moved_us_ || std::abs(off) > kSoundJumps) sound_wait_us_ = want, sound_moved_us_ = now;
+    else if (most > 0) sound_wait_us_ += std::clamp(off, -most, most), sound_moved_us_ = now;
+    if (now < it->second.at_us + sound_wait_us_) return false;
     out = std::move(it->second);
     next_sound_ = it->first + 1;
     sounds_.erase(it);

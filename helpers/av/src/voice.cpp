@@ -7,7 +7,7 @@
 #include "rtp.hpp"
 #include "sound.hpp"
 
-Voice::Voice()
+Voice::Voice(bool stream) : stream_(stream)
 {
     int err;
     opus_ = opus_decoder_create(kRate, 2, &err);
@@ -21,6 +21,8 @@ constexpr double kLittle = 12, kMuch = 30;
 constexpr double kRepair = 20;
 constexpr int64_t kLossyUs = 30000000;
 constexpr double kNone = 1e9;
+// A stream is played by so much slower or faster at most, a twentieth of a semitone, and gets there in a fifth of a second.
+constexpr double kMostLonger = 0.003, kLongerStep = 0.0003;
 } // namespace
 
 Voice::~Voice() { opus_decoder_destroy(opus_); }
@@ -179,11 +181,25 @@ void Voice::even_out()
 
 void Voice::keep_up()
 {
-    if (missed_ > 0 || ending_) return;
+    bool still = missed_ > 0 || ending_;
+    if (still && !stream_) return;
     // More at once, less only when nothing has come later for a while: a line that was uneven will be again, and a
     // gap is worse than a wait.
     double lately = std::min(least_[0], least_[1]), least = *std::min_element(least_, least_ + kSeconds);
     double more = lossy_ ? kRepair : 0;
+    if (stream_) {
+        double want = lately < kLittle + more ? kMostLonger : least_[2] < kNone / 2 && least > kMuch + more ? -kMostLonger : 0;
+        if (!still) longer_ += std::clamp(want - longer_, -kLongerStep, kLongerStep);
+        if (std::abs(longer_) < kLongerStep / 2) longer_ = 0;
+        size_t was = pcm_.size();
+        slew_.run(pcm_, longer_);
+        for (float& v : pcm_) v = std::clamp(v, -1.0f, 1.0f);  // between two loud ones it may go beyond both
+        if (longer_ == 0) return;
+        double by = (double(pcm_.size()) - double(was)) / 96;
+        for (double& l : least_) l += by;
+        ++counts_.stretched;
+        return;
+    }
     if (lately < kLittle + more) stretch(false);
     else if (least_[2] < kNone / 2 && least > kMuch + more) stretch(true);
 }
@@ -220,6 +236,8 @@ void Voice::mix(float* out, int frames, float gain, double* energy, bool even)
                 next_ = waiting_.begin()->first;
                 std::fill(least_, least_ + kSeconds, kNone);
                 counted_ = 0;
+                slew_.restart();
+                longer_ = 0;
             }
             // So much cannot be made up for by swings in good time.
             if (has > target + 250 && waiting_.begin()->first == next_) {

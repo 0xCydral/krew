@@ -72,12 +72,12 @@ test "the setting goes before Discord, and Discord before the system" {
 test "an open page of the settings changes at once, and what Discord is told does not" {
     let a = App { signed: true }
     a.open_page(.Look)
-    assert a.form.entries[0].label == "Language / Idioma" && a.form.entries[0].picks[0].label == "Like Discord"
-    a.form.entries[0].chosen = ["2"]
-    a.settle(0)
-    assert a.lang is .Spanish && a.form.entries[0].label == "Idioma / Language" && a.form.entries[0].picks[0].label == "Como en Discord"
+    assert a.form.entries[1].label == "Language / Idioma" && a.form.entries[1].picks[0].label == "Like Discord"
+    a.form.entries[1].chosen = ["2"]
+    a.settle(1)
+    assert a.lang is .Spanish && a.form.entries[1].label == "Idioma / Language" && a.form.entries[1].picks[0].label == "Como en Discord"
     // A language is named in itself.
-    assert a.form.entries[0].picks[1].label == "English" && a.form.entries[0].picks[2].label == "Español (Latinoamérica)"
+    assert a.form.entries[1].picks[1].label == "English" && a.form.entries[1].picks[2].label == "Español (Latinoamérica)"
     assert Face {}.locale == "en-US"
     for (page, _, name) in PAGES {
         assert is_english(name)

@@ -5,11 +5,13 @@
 
 #include <opus/opus.h>
 
+#include "slew.hpp"
 #include "util.hpp"
 
 class Voice {
   public:
-    Voice();
+    // `stream`: the sound of what somebody shows, which may be music.
+    explicit Voice(bool stream = false);
     ~Voice();
     Voice(const Voice&) = delete;
     void packet(uint16_t seq, uint32_t time, const uint8_t* opus, size_t size, int64_t now_us);
@@ -20,7 +22,7 @@ class Voice {
 
     double held_ms();  // how much waits now, for tests
     // Packets of which nothing came and that were made up, or got back from the one after; swings put in or left
-    // out; packets thrown away.
+    // out, or packets of a stream played slower or faster; packets thrown away.
     struct Counts {
         int made_up = 0, repaired = 0, stretched = 0, dropped = 0;
     };
@@ -55,6 +57,9 @@ class Voice {
     double loud_ = 0, gain_ = 1;  // how loud they speak, in dB, 0 until known; and what evens it out
     double base_ = 0, late_ = 0;  // the quickest way here, and how much later packets come at worst
     bool timed_ = false, even_ = false;
+    const bool stream_;
+    Slew slew_;
+    double longer_ = 0;  // how much slower a stream is played now, so that more of it waits
 };
 
 inline bool is_silence(const uint8_t* p, size_t n) { return n == 3 && p[0] == 0xF8 && p[1] == 0xFF && p[2] == 0xFE; }

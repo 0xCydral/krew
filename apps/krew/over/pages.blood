@@ -41,8 +41,8 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
     let f = Form {}
     match page {
         .Look => {
-            f.entries.push(pick("lang", a.t("Language / Idioma"), [(a.t(p.0), p.1.clone()) for p in LANGUAGES], "${p.lang}"))
             f.entries.push(Entry { kind: .Looks })
+            f.entries.push(pick("lang", a.t("Language / Idioma"), [(a.t(p.0), p.1.clone()) for p in LANGUAGES], "${p.lang}"))
             f.entries.push(slide("size", a.t("Size of everything"), a.t("$CTRL and plus or minus; $CTRL 0 puts it back. Up to what fits"), p.size, Sweep { least: SIZE_LEAST, most: SIZE_MOST, step: 10, fine: 5 }, "%"))
             if p.skin != OFFICE { f.entries.push(flag("tight", a.t("Messages close together"), a.t("Each on a line with its name, without pictures of people"), p.tight)) }
             f.entries.push(flag("letters", a.t("Its own letters"), a.t("Otherwise the system's"), p.letters))

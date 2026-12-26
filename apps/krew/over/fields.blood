@@ -40,10 +40,11 @@ priv fn App.halved(a: App) -> Option<u64> {
     let least: f32 = 0.0
     let heads: u64 = 0
     let seen: u64 = 0
-    for (i, _, _) in a.form.view { let k = a.form.entries[i].kind; if !(k is .Looks | .Sign | .Note) { if k is .Head && seen > 0 { heads += 1 }; seen += 1 } }
+    // What stands over both columns begins them anew below it, so only what comes after the last of these is parted.
+    for (i, _, _) in a.form.view { let k = a.form.entries[i].kind; if k.wide() { heads = 0; seen = 0 } else { if k is .Head && seen > 0 { heads += 1 }; seen += 1 } }
     for (i, y, _) in a.form.view {
         let k = a.form.entries[i].kind
-        if k is .Looks | .Sign | .Note { continue }
+        if k.wide() { from = -1.0; best = .None; continue }
         if from < 0.0 { from = y; continue }
         if heads > 0 && !(k is .Head) { continue }
         let far = std.num.max(y - from, a.form.tall - y)
@@ -90,7 +91,8 @@ priv fn App.lay_form(mut a: App, open: bool) needs { Meter } {
             .Sign => 116.0
         }
         if set {
-            if begin < 0.0 && !(kind is .Note | .Looks | .Sign) { if i > 0 && a.form.entries[i - 1].kind is .Note { y += 8.0 }; begin = y }
+            if kind.wide() && !right { begin = -1.0 }
+            if begin < 0.0 && !kind.wide() { if i > 0 && a.form.entries[i - 1].kind is .Note { y += 8.0 }; begin = y }
             if a.form.halve == .Some(i) {
                 if on_card is .Some(top) { cards.push((top, y + 4.0 - top, false)); on_card = .None; y += 14.0 }
                 left = y
@@ -98,7 +100,7 @@ priv fn App.lay_form(mut a: App, open: bool) needs { Meter } {
                 right = true
                 was_bare = false
             }
-            let lies = !(kind is .Head | .Note | .Looks | .Sign)
+            let lies = !(kind is .Head || kind.wide())
             // A switch has its own room around it, everything else needs some at the top of the card.
             let bare = kind is .Flag | .Do | .Caps
             if lies && on_card is .None {

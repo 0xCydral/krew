@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../slew.hpp"
 #include "../sound.hpp"
 #include "win.hpp"
 
@@ -626,10 +627,14 @@ bool collect(IMMDeviceEnumerator* enumerator, EDataFlow flow, std::vector<Device
 
 // ---- the desktop's sound
 
-constexpr size_t kDesktopMaxFloats = 2 * 5760;   // 120 ms of stereo
+// 250 ms of stereo. When the computer stands still for a moment, as with a game, all of it comes in one go, and whoever sends it
+// has as much to catch up with: nothing may be left out then. Clocks that differ are seen to by `Client::slew`.
+constexpr size_t kDesktopMaxFloats = 2 * 12000;
 constexpr size_t kDesktopKeepFloats = 2 * 2880;  // 60 ms kept when catching up
 constexpr size_t kDesktopLeadFloats = 2 * 1920;  // 40 ms a new program gathers before it is mixed in
 constexpr size_t kDesktopMoreFloats = 2 * 960;   // 20 ms more, up to twice, each time that was not enough
+constexpr size_t kDesktopTurn = 960;             // frames the mixer takes at a time, 20 ms
+constexpr double kDesktopLonger = 0.002;         // a thirtieth of a semitone; clocks are a tenth of that apart, at worst
 std::atomic<int64_t> desktop_waited{0};
 constexpr size_t kDesktopMost = 16;              // one loopback client for each program at most
 
@@ -901,6 +906,12 @@ struct Client {
     std::vector<float> pcm;
     size_t lead = kDesktopLeadFloats;  // the mixer's alone
     bool primed = false;  // the mixer's alone: it has its lead and is heard
+    // The clock of the sound card is not ours: within minutes too much would wait, or nothing. So what comes is made a little
+    // longer or shorter, by as little as nobody hears, and as much waits as did at the start.
+    Slew slew;
+    double longer = 0;
+    size_t least = SIZE_MAX;  // frames that waited after the mixer took its own, at the fewest, in this second
+    int looks = 0;
     float gain = 0;       // the mixer's alone: its fade in or out
 };
 
@@ -928,18 +939,25 @@ struct Worker {
     bool dead = false;
 };
 
+void trim_client(Client& c)
+{
+    if (c.pcm.size() <= kDesktopMaxFloats) return;
+    say("desktop sound: %zu ms waited, %zu of them left out", c.pcm.size() / 96, (c.pcm.size() - kDesktopKeepFloats) / 96);
+    c.pcm.erase(c.pcm.begin(), c.pcm.end() - std::ptrdiff_t(kDesktopKeepFloats));
+}
+
 void append_client(Client& c, const float* data, size_t count)
 {
+    std::vector<float> came(data, data + count);
     std::lock_guard lock(c.q_mutex);
-    c.pcm.insert(c.pcm.end(), data, data + count);
-    if (c.pcm.size() > kDesktopMaxFloats) c.pcm.erase(c.pcm.begin(), c.pcm.end() - std::ptrdiff_t(kDesktopKeepFloats));
+    c.slew.run(came, c.longer);
+    c.pcm.insert(c.pcm.end(), came.begin(), came.end());
+    trim_client(c);
 }
 
 void append_client_silence(Client& c, UINT32 frames)
 {
-    std::lock_guard lock(c.q_mutex);
-    c.pcm.insert(c.pcm.end(), size_t(frames) * 2, 0.0f);
-    if (c.pcm.size() > kDesktopMaxFloats) c.pcm.erase(c.pcm.begin(), c.pcm.end() - std::ptrdiff_t(kDesktopKeepFloats));
+    append_client(c, std::vector<float>(size_t(frames) * 2).data(), size_t(frames) * 2);
 }
 
 bool drain_client(IAudioCaptureClient* capture, Client& c)
@@ -1936,10 +1954,22 @@ void read_desktop(float* pcm, int frames)
         }
         c->gain = g;
         c->pcm.erase(c->pcm.begin(), c->pcm.begin() + std::ptrdiff_t(have));
+        c->least = std::min(c->least, c->pcm.size() / 2);
+        if (++c->looks >= 50) {
+            // At the start its lead waits, of which the first turn takes 20 ms; and it comes 10 ms at a time.
+            size_t usual = c->lead / 2 - kDesktopTurn;
+            c->longer = c->least + kDesktopTurn / 3 < usual ? kDesktopLonger : c->least > usual + kDesktopTurn * 2 / 3 ? -kDesktopLonger : 0;
+            c->least = SIZE_MAX;
+            c->looks = 0;
+        }
         if (leaving && g <= 0.0f)
             over.push_back(c);
         else if (!leaving && c->pcm.empty()) {
+            say("desktop sound: a program's ran dry");
             c->primed = false;  // starved: gather a fresh lead rather than play half frames
+            c->least = SIZE_MAX;
+            c->looks = 0;
+            c->longer = 0;
             c->lead = std::min(c->lead + kDesktopMoreFloats, kDesktopLeadFloats + 2 * kDesktopMoreFloats);
             c->gain = 0;
         }

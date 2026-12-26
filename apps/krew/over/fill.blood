@@ -46,6 +46,8 @@ pub enum Duty {
 
 @derive(Copy, Eq, Show)
 pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Row, Looks, Do, Caps, Sign, Corner }
+/// Whether it stands over both columns where a page has two.
+pub fn Field.wide(k: Field) -> bool { k is .Note | .Looks | .Sign }
 
 /// Where the choices of an entry come from.
 @derive(Copy, Eq, Show)

@@ -75,7 +75,9 @@ is sealed (ChaCha20-Poly1305) with a counter, and taken once.
 
 - The sound of the screen has an encoder of its own: Opus, stereo, 48 kHz, 20 ms, 320 kbit/s (`direct_limits`: up
   to 448, which is what one packet takes). It goes before the pictures, twice on a line that loses packets, and
-  is asked for again as they are. It is played at the time of the picture that was taken with it.
+  is asked for again as they are. It is played at the time of the picture that was taken with it. When the pictures are held
+  longer or shorter, the sound follows by 2 ms a second, which `Voice` can keep up with by playing 0.3 % slower or faster
+  (`slew.hpp`). `test/direct_sim.cpp sound` counts what the ear would miss, on lines that others use too among them.
 
 These packets carry no mark of urgency, so a game's inputs go first in Overlan.
 

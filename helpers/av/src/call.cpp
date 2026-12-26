@@ -136,7 +136,7 @@ class Voices : public Source {
         std::lock_guard lock(m_);
         people_.try_emplace(user);
         auto& v = voices_[user];
-        if (!v) v = std::make_unique<Voice>();
+        if (!v) v = std::make_unique<Voice>(stream_);
         v->packet(seq, time, p, n, now);
     }
     // Now and then: whose stream carries the call's voices a second time; empty when none does. It is said
@@ -1842,6 +1842,9 @@ void Call::start_desktop_sound(const std::string& source)
             if (n > 0) direct_->sound(b, size_t(n), at);
         };
         uint32_t time = 0;
+        // A test cannot wait the minutes that two clocks take to come apart: how much ours goes wrong, in millionths.
+        const char* wrong = testing() ? getenv("KREW_AV_TEST_CLOCK") : nullptr;
+        const int64_t step = 20000 + (wrong ? std::clamp(atoi(wrong), -5000, 5000) / 50 : 0);
         int empty = 1000;
         int64_t next = now_us();
         while (!sound_stop_) {
@@ -1862,7 +1865,7 @@ void Call::start_desktop_sound(const std::string& source)
                 finely(nullptr, next - 20000);
             }
             time += kFrame;
-            next += 20000;
+            next += step;
             int64_t wait = next - now_us();
             if (wait > 0) sleep_us(wait);
             else if (wait < -200000) next = now_us();

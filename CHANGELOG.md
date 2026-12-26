@@ -2,6 +2,16 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.2
+
+- **The sound of a friend's screen no longer breaks up when somebody uses the line too.** When a screen comes straight from a friend and the line got
+  slower for a while, because of a game or a download, the sound was held back at one go and ran dry. It now follows gently, and what is missing is made up for by
+  playing it so little slower or faster that nobody hears it, instead of leaving out or doubling small pieces. That holds for every stream one watches.
+- **A shared screen's sound has no holes any more after some minutes.** The clock of a sound card and that of the computer never run alike. Until now Krew
+  left out up to 70 ms, or had nothing to send for as long, each time they had come too far apart. This is on the side of who shares, so whoever shares needs this version.
+- **Settings, Look is readable in large windows again.** Since the choice of the language came, the five looks lay over the switches at the right. The same would have
+  happened under About as soon as a new version was out.
+
 ## 0.9.1
 
 - **Signing in with the phone's code goes on after a captcha.** When Discord wants one, it opens in your browser, you solve it, and you are in with the code
