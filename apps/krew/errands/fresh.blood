@@ -1,0 +1,155 @@
+/// Puts a newer Krew in place of this one, when the user says so: the setup of our newest release is fetched, compared with the fingerprint
+/// that GitHub gives of it, and started without a window. It ends this Krew, puts the new one in its place, brings the old one back should
+/// anything fail, and opens Krew again as it was.
+namespace krew
+
+/// What a release says of its setup.
+@derive(Eq, Show)
+pub struct Parcel { pub tag: str = "", pub url: str = "", pub size: u64 = 0, pub print: str = "" }
+
+/// How far it has come. `Stuck` says why it went no further; this Krew then goes on as before.
+@derive(Eq, Show)
+pub enum Fresh { No, Fetching(u64), Placing, Stuck(str) }
+
+/// Releases of this program and of no other.
+const OWN_FILES: str = "https://github.com/0xCydral/krew/releases/download/"
+const LEAST_SETUP: u64 = 1_000_000
+const MOST_SETUP: u64 = 300_000_000
+/// How long the setup may take, in quarters of a second. It ends this program long before.
+const SETUP_WAITS: u64 = 720
+
+/// Whether this Krew was put here by its setup, which another setup can then do over: one that was only unpacked is left to the user.
+pub fn renewable() -> bool needs { desk.Native, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return false }
+    let at = desk.program_dir()
+    at != "" && (std.sys.Fs.exists("$at/uninstall.exe") catch { _ => false })
+}
+
+/// The setup in GitHub's answer; nothing when anything about it is not as our releases are.
+pub fn parcel_of(text: str, near: bool) -> Option<Parcel> {
+    let doc = std.json.Doc.parse(text) catch { _ => return .None }
+    let tag = jstr(doc.root(), "tag_name")
+    if !newer_than(tag, VERSION) { return .None }
+    let name = "Krew-${tag.replace("v", "")}-setup.exe"
+    let got: Option<Parcel> = .None
+    jeach(doc.root(), "assets") { e =>
+        if jstr(e, "name") == name { got = .Some(Parcel { tag: tag.clone(), url: jstr(e, "browser_download_url"), size: jnum(e, "size"), print: jstr(e, "digest").replace("sha256:", "") }) }
+    }
+    let .Some(p) = got else { return .None }
+    let ours = if near { p.url.starts_with("http://127.0.0.1:") } else { p.url == "$OWN_FILES$tag/$name" }
+    let whole = p.print.len() == 64 && p.size >= if near { 1 } else { LEAST_SETUP } && p.size <= MOST_SETUP
+    if ours && whole { .Some(p) } else { .None }
+}
+
+/// Where GitHub keeps the files of releases, to which it sends whoever asks for one.
+pub fn storehouse(url: str, near: bool) -> bool {
+    if near { return url.starts_with("http://127.0.0.1:") }
+    if !url.starts_with("https://") { return false }
+    let host = part(url, 8, url.len()).split("/")[0].clone()
+    host.ends_with(".githubusercontent.com") || host == "github.com"
+}
+
+pub fn fresh_worker(site: Site, home: Home, asked: std.sync.Channel<bool>, news: std.sync.Channel<News>) needs { http.Client, std.sys.Fs, desk.Native } {
+    loop {
+        let _ = asked.recv() catch { _ => return }
+        let why = renew(site, home, asked, news)
+        if why != "" { tell(news, .Fresh(.Stuck(why))) }
+    }
+}
+
+/// All of it; what went wrong, or "" when the program is ending anyhow.
+priv fn renew(site: Site, home: Home, asked: std.sync.Channel<bool>, news: std.sync.Channel<News>) -> str needs { http.Client, std.sys.Fs, desk.Native } {
+    tell(news, .Fresh(.Fetching(0)))
+    let .Some(said) = release_said(site) else { return "GitHub did not answer. Try again in a moment" }
+    let .Some(p) = parcel_of(said, site.near) else { return "There is nothing newer to fetch" }
+    let dir = "${home.cache}/fresh"
+    // What an earlier one left goes first.
+    std.sys.Fs.remove_tree(dir) catch { _ => {} }
+    std.sys.Fs.make_dir_all(dir) catch { _ => return "The new version could not be saved" }
+    let path = "$dir/Krew-${p.tag.replace("v", "")}-setup.exe"
+    if !brought(site, p, path, asked, news) { return if asked.is_closed() { "" } else { "The new version could not be fetched. Try again in a moment" } }
+    let bytes: Vec<u8> = std.sys.Fs.read(path) catch { _ => [] }
+    let print = ""
+    for b in std.crypto.sha256(bytes) { std.text.push_hex_u64(mut print, b.to_u64(), 2) }
+    if bytes.len() != p.size || print != p.print {
+        std.sys.Fs.remove(path) catch { _ => {} }
+        return "What came is not what GitHub says it is, so it was thrown away"
+    }
+    tell(news, .Fresh(.Placing))
+    if !desk.start_apart(path, "/S /RESTARTAPP") { return "The new version could not be started" }
+    for _ in 0..SETUP_WAITS {
+        if asked.is_closed() { return "" }
+        // It ends us before it is done; one that ends while we are here has changed nothing.
+        if desk.apart_ended(250) is .Some(_) { break }
+    }
+    if asked.is_closed() { "" } else { "The new version could not be put in place" }
+}
+
+/// The setup, piece by piece into a file. GitHub sends to where it keeps them, once or twice.
+priv fn brought(site: Site, p: Parcel, path: str, asked: std.sync.Channel<bool>, news: std.sync.Channel<News>) -> bool needs { http.Client, std.sys.Fs, desk.Native } {
+    let url = p.url.clone()
+    for _ in 0..4 {
+        if !storehouse(url, site.near) { return false }
+        let req = http.ClientRequest.get(url).with_max_response_bytes(MOST_SETUP).with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 60_000, total_ms: 7_200_000, idle_ms: 60_000 })
+        req = (move req).with_header("User-Agent", "krew") catch { _ => return false }
+        let resp = http.Client.open(req) catch { _ => return false }
+        let next = http.OpenedResponse.header(resp, "location") ?? ""
+        let (status, _, body) = http.OpenedResponse.into_parts(move resp)
+        if status >= 301 && status <= 308 && next != "" {
+            http.BodyHandle.close_quiet(move body)
+            url = next
+            continue
+        }
+        let good = status == 200 && filled(mut body, path, p.size, asked, news)
+        http.BodyHandle.close_quiet(move body)
+        return good
+    }
+    false
+}
+
+priv fn filled(mut body: http.BodyHandle, path: str, size: u64, asked: std.sync.Channel<bool>, news: std.sync.Channel<News>) -> bool needs { http.Client, std.sys.Fs, desk.Native } {
+    let f = std.sys.AtomicFile.create(path, 0o644) catch { _ => return false }
+    let have: u64 = 0
+    let told: u64 = 0
+    let good = try {
+        let whole = false
+        loop {
+            let got = http.Client.read_body(mut body, 262_144)?
+            std.sys.AtomicFile.write_all(f, got.data)?
+            have += got.data.len()
+            // Said once for each hundredth, as each word draws the window anew.
+            let now = std.num.min(have * 100 / size, 100)
+            if now != told { told = now; tell(news, .Fresh(.Fetching(now))) }
+            if asked.is_closed() || have > size { break }
+            if got.done { whole = true; break }
+        }
+        whole
+    } catch { _ => false }
+    if !good { std.sys.AtomicFile.abort(move f); return false }
+    try { std.sys.AtomicFile.commit(move f)?; true } catch { _ => false }
+}
+
+/// GitHub's answer as far as it matters here, for the test.
+priv fn told_of(tag: str, name: str, url: str, size: str, digest: str) -> str {
+    "{\"tag_name\":\"$tag\",\"assets\":[{\"name\":\"SHA256SUMS.txt\",\"size\":9},{\"name\":\"$name\",\"browser_download_url\":\"$url\",\"size\":$size,\"digest\":\"$digest\"}]}"
+}
+
+test "only the setup of our own newest release is taken, with its size and fingerprint" {
+    let print = std.text.join(["ab" for _ in 0..32], "")
+    let (name, at) = ("Krew-99.1.0-setup.exe", "https://github.com/0xCydral/krew/releases/download/v99.1.0/Krew-99.1.0-setup.exe")
+    let good = parcel_of(told_of("v99.1.0", name, at, "18000000", "sha256:$print"), false)
+    assert good == .Some(Parcel { tag: "v99.1.0", url: at.clone(), size: 18_000_000, print: print.clone() })
+    // Not newer, from elsewhere, another name, without a fingerprint, far too small or large, no answer at all.
+    assert parcel_of(told_of("v0.1.0", "Krew-0.1.0-setup.exe", at.replace("99.1.0", "0.1.0"), "18000000", "sha256:$print"), false) is .None
+    assert parcel_of(told_of("v99.1.0", name, "https://github.com/somebody/krew/releases/download/v99.1.0/$name", "18000000", "sha256:$print"), false) is .None
+    assert parcel_of(told_of("v99.1.0", name, "http://127.0.0.1:80/$name", "18000000", "sha256:$print"), false) is .None
+    assert parcel_of(told_of("v99.1.0", "Krew-setup.exe", at, "18000000", "sha256:$print"), false) is .None
+    assert parcel_of(told_of("v99.1.0", name, at, "18000000", ""), false) is .None
+    assert parcel_of(told_of("v99.1.0", name, at, "18000000", "sha512:$print"), false) is .None
+    assert parcel_of(told_of("v99.1.0", name, at, "900", "sha256:$print"), false) is .None
+    assert parcel_of(told_of("v99.1.0", name, at, "900000000", "sha256:$print"), false) is .None
+    assert parcel_of("", false) is .None && parcel_of("[]", false) is .None
+    // And it comes from GitHub's own storehouse alone.
+    assert storehouse(at, false) && storehouse("https://release-assets.githubusercontent.com/x?y=z", false)
+    assert !storehouse("http://release-assets.githubusercontent.com/x", false) && !storehouse("https://githubusercontent.com.example.com/x", false) && !storehouse("https://example.com/.githubusercontent.com/", false) && !storehouse("http://127.0.0.1:80/x", false)
+}

@@ -122,7 +122,8 @@ APART = [
     ("discord/rest.blood", "request|parcel", "heads of requests"),
     ("door/web.blood", "browser_words|page_came|page_news|page_guise", "words of the browser"),
     ("door/quest.blood", "quest_script|quest_news|quest_said|page_stands", "words of the browser and of a script in it"),
-    ("errands/hands.blood", "note_worker|newest", "what the system is told"),
+    ("errands/hands.blood", "note_worker|newest|release_said", "what the system is told"),
+    ("errands/fresh.blood", "brought|parcel_of", "names of headers and of files"),
     ("errands/running.blood", "", "names of Windows' functions"),
     ("errands/wire.blood", "agent", "how the program calls itself to Discord"),
     ("errands/media.blood", "", "names of pictures in memory"),
@@ -138,7 +139,7 @@ KEPT = [
     ("state/update.blood", r"OPENS|NARROW|MUTES|App\.answer"), ("state/uploads.blood", r"App\.cancel_upload"), ("state/when.blood", "MONTHS|WEEK|relative"),
     ("talk/voice.blood", "TREATED|NOISES|A_SOUND|no_av"), ("talk/bots.blood", "entry_of"), ("words/lang.blood", "LANGUAGES"), ("discord/perms.blood", "RIGHTS"),
     ("discord/parse.blood", "presence_of"), ("discord/types.blood", r"Status\.label"), ("discord/gate.blood", "no_line|closed|talk|hear"),
-    ("discord/rest.blood", "rest_worker|run_job|reason|read_reply"), ("door/remote.blood", ""), ("door/web.blood", ""), ("door/quest.blood", ""), ("errands/hands.blood", ""), ("errands/speller.blood", ""),
+    ("discord/rest.blood", "rest_worker|run_job|reason|read_reply"), ("door/remote.blood", ""), ("door/web.blood", ""), ("door/quest.blood", ""), ("errands/hands.blood", ""), ("errands/fresh.blood", "renew"), ("errands/speller.blood", ""),
 ]
 # Not shown, wherever they stand.
 SIGNS = re.compile(r"(?>Krew|Discord|Bot|bot|@silent|[A-Z]{2,}|\x00|[\s—·#%,_-]|\bms\b|\bmin\b|\b[skhd]\b|kB|Ctrl|Cmd|Esc|de\b)*+")

@@ -100,22 +100,29 @@ pub fn hands_worker(site: Site, home: Home, key: std.sync.Shared<std.sync.Mutex<
                     .None => tell(news, .Note { text: "The image could not be fetched", bad: true })
                 }
             }
-            .Sweep => sweep(home.cache)
+            // The setup that brought this version has done its work; one that is still ending goes the next time.
+            .Sweep => { sweep(home.cache); if home.cache != "" { std.sys.Fs.remove_tree("${home.cache}/fresh") catch { _ => {} } } }
             .Films => tell(news, .Films(any_films(home)))
             .Newest => tell(news, .Newest(newest(site) ?? ""))
         }
     }
 }
 
-/// The name of the newest release. GitHub wants a program to name itself, and gets that name and no more.
+/// The name of the newest release.
 priv fn newest(site: Site) -> Option<str> needs { http.Client } {
+    let .Some(said) = release_said(site) else { return .None }
+    let doc = std.json.Doc.parse(said) catch { _ => return .None }
+    let tag = jstr(doc.root(), "tag_name")
+    if tag == "" { .None } else { .Some(tag) }
+}
+
+/// What GitHub says of the newest release. It wants a program to name itself, and gets that name and no more.
+pub fn release_said(site: Site) -> Option<str> needs { http.Client } {
     let req = http.ClientRequest.get(site.releases).with_max_response_bytes(1_000_000)
     for (k, v) in [("User-Agent", "krew"), ("Accept", "application/vnd.github+json")] { req = (move req).with_header(k, v) catch { _ => return .None } }
     let resp = http.Client.execute(req) catch { _ => return .None }
     if resp.status != 200 { return .None }
-    let doc = std.json.Doc.parse(std.text.from_utf8_lossy(resp.body)) catch { _ => return .None }
-    let tag = jstr(doc.root(), "tag_name")
-    if tag == "" { .None } else { .Some(tag) }
+    .Some(std.text.from_utf8_lossy(resp.body))
 }
 
 priv fn png_from(site: Site, face: Face, url: str) -> Option<Vec<u8>> needs { http.Client } {

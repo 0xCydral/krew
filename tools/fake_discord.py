@@ -534,7 +534,20 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/releases/latest":
             # What GitHub says of the newest release.
             log(release=dict(self.headers), query=query)
+            if os.environ.get("KREW_TEST_RELEASE"):
+                # A release with a setup, as tools/renew.py has put it down.
+                r = json.load(open(os.environ["KREW_TEST_RELEASE"]))
+                return self.answer(200, {"tag_name": r["tag"], "assets": [{"name": r["name"], "browser_download_url": f"{BASE}/files/{r['name']}", "size": r["size"], "digest": r["digest"]}]})
             return self.answer(200, {"tag_name": "v9.8.7", "html_url": "https://example.com/", "assets": []})
+        if path.startswith("/files/"):
+            # GitHub sends on to where it keeps the files.
+            self.send_response(302); self.send_header("Location", f"{BASE}/store/{path[7:]}"); self.send_header("Content-Length", "0"); self.end_headers()
+            return
+        if path.startswith("/store/"):
+            data = open(json.load(open(os.environ["KREW_TEST_RELEASE"]))["file"], "rb").read()
+            self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers()
+            for i in range(0, len(data), 1 << 20): self.wfile.write(data[i:i + (1 << 20)]); time.sleep(0.1)
+            return
         if path == "/login":
             # Discord's page as far as it matters: once someone is in, it asks for things with their token.
             log(page=self.headers.get("User-Agent"))

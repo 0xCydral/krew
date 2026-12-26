@@ -438,9 +438,14 @@ def part_close(k, run):
 ORDER = ["look", "names", "hits", "move", "edges", "large", "pages", "snap", "menu", "press", "typing", "whole", "native", "teams", "contrast", "touch", "taskbar", "cost", "sizes", "screens", "close"]
 
 
-def main():
+def known():
+    """What Windows' functions take and give."""
     for n, a, r in (("MonitorFromWindow", [w.HWND, w.DWORD], w.HANDLE), ("GetMonitorInfoW", [w.HANDLE, ctypes.c_void_p], w.BOOL), ("FindWindowW", [w.LPCWSTR, w.LPCWSTR], w.HWND), ("GetForegroundWindow", [], w.HWND), ("ClientToScreen", [w.HWND, ctypes.c_void_p], w.BOOL)):
         f = getattr(user32, n); f.argtypes, f.restype = a, r
+
+
+def main():
+    known()
     port, log = t.free_port(), os.path.join(t.work.name, "server.log"); server = subprocess.Popen([sys.executable, os.path.join(t.here, "fake_discord.py"), str(port), log, *(["spanish"] if sys.argv[3:] == ["pages"] else [])])  # alone it is seen in the longer language
     run = t.Run("bar", port)
     try:

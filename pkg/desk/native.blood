@@ -104,6 +104,12 @@ pub shareable extern service Native {
     priv fn start_get() -> u64 = "desk_start_get"
     @target(os = "windows")
     priv fn start_set(on: u64) -> u64 = "desk_start_set"
+    /// Starts a program that goes on when this one ends, with these words for it; and whether it has ended, waited for so long:
+    /// 0 when it runs, else 1 more than the number it ended with.
+    @target(os = "windows")
+    priv fn apart_start(path: [u8], words: [u8]) -> u64 = "desk_apart_start"
+    @target(os = "windows")
+    priv fn apart_ended(ms: u64) -> u64 = "desk_apart_ended"
     /// Milliseconds since the last mouse or keyboard input.
     @target(os = "windows")
     priv fn idle_ms() -> u64 = "desk_idle_ms"

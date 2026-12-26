@@ -24,7 +24,7 @@ pub fn Site.of_env() -> Site needs { std.sys.Env } {
     s
 }
 
-pub const VERSION: str = "0.9.2"
+pub const VERSION: str = "0.9.3"
 
 /// Discord asks bots to name themselves this way; a user account's client names itself plainly.
 pub fn agent(token: str) -> str { if token.starts_with("Bot ") { "DiscordBot (Krew, ${VERSION})" } else { "krew/${VERSION}" } }
@@ -66,6 +66,8 @@ pub enum News {
     Speller
     Spelled(Vec<Doubt>)
     Newest(str)
+    /// How far a newer Krew has come that is to take the place of this one.
+    Fresh(Fresh)
     /// One of the system's own notices was clicked.
     Noticed { channel: u64, message: u64 }
     /// The drafts, or what was last on screen, were written to the disk or could not be.

@@ -36,6 +36,7 @@ struct Lines {
     av: view std.sync.Channel<desk.Child>
     notes: view std.sync.Channel<Notice>
     speaks: view std.sync.Channel<SpeakJob>
+    freshes: view std.sync.Channel<bool>
     /// Says that Krew quits out of a call.
     leaves: view std.sync.Channel<bool>
     news: view std.sync.Channel<News>
@@ -88,6 +89,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     let av = std.sync.Channel.unbounded<desk.Child>()
     let notes = std.sync.Channel.unbounded<Notice>()
     let speaks = std.sync.Channel.unbounded<SpeakJob>()
+    let freshes = std.sync.Channel.unbounded<bool>()
     let news = std.sync.Channel.unbounded<News>()
     let key = std.sync.Shared.new_mutex<Pass>(Pass {})
     let gauge = std.sync.Shared.new_mutex<Gauge>(Gauge {})
@@ -116,9 +118,10 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         let eye = fork { note_worker(notes, news) }
         let pen = fork { spell_worker(home, spells, news) }
         let voice = fork { speech_worker(speaks, news) }
-        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, spells, av, notes, speaks, leaves, news, key })
+        let mover = fork { fresh_worker(site, home, freshes, news) }
+        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, spells, av, notes, speaks, freshes, leaves, news, key })
         let _ = orders.try_send(.Stop)
-        orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); spells.close(); av.close(); notes.close(); speaks.close()
+        orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); spells.close(); av.close(); notes.close(); speaks.close(); freshes.close()
         // Whether the token stays is seen through, unless the keyring keeps everyone waiting: `show` has set the program a time to end by.
         let by = std.sys.Clock.now() + OWED_WAITS * 1_000_000
         while !(done.try_recv() is .Ok(_)) && std.sys.Clock.now() < by { std.sys.Clock.sleep(std.time.millis(5)) }
@@ -135,7 +138,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         std.tasks.Task.join_ok(move line); std.tasks.Task.join_ok(move post); std.tasks.Task.join_ok(move pen)
         std.tasks.Task.join_ok(move r1); std.tasks.Task.join_ok(move r2); std.tasks.Task.join_ok(move r3)
         std.tasks.Task.join_ok(move m1); std.tasks.Task.join_ok(move m2); std.tasks.Task.join_ok(move m3); std.tasks.Task.join_ok(move m4)
-        std.tasks.Task.join_ok(move h1); std.tasks.Task.join_ok(move h2); std.tasks.Task.join_ok(move l1); std.tasks.Task.join_ok(move l2); std.tasks.Task.join_ok(move vault); std.tasks.Task.join_ok(move door); std.tasks.Task.join_ok(move ear); std.tasks.Task.join_ok(move eye); std.tasks.Task.join_ok(move voice)
+        std.tasks.Task.join_ok(move h1); std.tasks.Task.join_ok(move h2); std.tasks.Task.join_ok(move l1); std.tasks.Task.join_ok(move l2); std.tasks.Task.join_ok(move vault); std.tasks.Task.join_ok(move door); std.tasks.Task.join_ok(move ear); std.tasks.Task.join_ok(move eye); std.tasks.Task.join_ok(move voice); std.tasks.Task.join_ok(move mover)
         code
     }
     std.sync.Channel.release(move orders)
@@ -153,6 +156,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     std.sync.Channel.release(move av)
     std.sync.Channel.release(move notes)
     std.sync.Channel.release(move speaks)
+    std.sync.Channel.release(move freshes)
     std.sync.Channel.release(move news)
     std.sync.Shared.release_mutex(move key)
     std.sync.Shared.release_mutex(move gauge)
@@ -313,8 +317,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let a = App { site: site.clone(), demo, prefs: if demo { Prefs {} } else { load_prefs(home) }, tray: tray_on, hidden: hidden && tray_on }
     a.voice = !demo && desk.speech_ready()
     a.starts = desk.start_with_windows()
+    a.can_renew = !demo && renewable()
     a.system_lang = std.sys.Env.var_non_empty("KREW_LANG") ?? home.tongue
     a.speak()
+    if !demo { a.fresh_landed() }
     let hid = script != ""
     let tested = std.sys.Env.var_non_empty("KREW_TEST_SERVER") is .Some(_) && std.sys.Env.var_non_empty("KREW_TEST_CARDS") is .None
     desk.stamp("starting")
@@ -735,6 +741,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Renewed { old, new } => a.hear(.Renewed { old, new })
                 .Films(on) => a.hear(.Films(on))
                 .Newest(tag) => a.hear(.Newest(tag))
+                .Fresh(step) => a.hear(.Fresh(step))
                 .Speller => a.hear(.Speller)
                 .Spelled(all) => { a.hear(.Spelled(all)); fresh = true }
                 .Noticed { channel, message } => a.hear(.Noticed { channel, message })
@@ -799,6 +806,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .SpellAdd(word) => { let _ = k.spells.try_send(.Add(word.clone())) }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles(a.t("Send files"))) }
                 .Newest => { let _ = k.chores.try_send(.Newest) }
+                .Fresh => { let _ = k.freshes.try_send(true) }
                 // On Linux the program that shows it can say that it was clicked.
                 .Notify { title, body, channel, message } => if channel != 0 && std.os.target() is .Linux { let _ = k.notes.try_send(Notice { title: title.clone(), body: body.clone(), channel, message }) }
                     else { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }

@@ -107,6 +107,7 @@ pub fn App.hear(mut a: App, move n: News) {
         .Upload { id, file, bytes } => a.upload_progress(id, file, bytes)
         .Films(on) => a.filmed_by(on)
         .Newest(tag) => a.newer_came(tag)
+        .Fresh(step) => a.fresh_came(step)
         .Speller => a.spell.there = true
         .Spelled(all) => a.spelled(all)
         .Noticed { channel, message } => a.go_told(channel, message)
@@ -1880,6 +1881,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         // Asked for while a picture is looked at, that stays.
         .CopyPicture(k) => { a.copy_picture(k); if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
         .SavePicture(k) => { a.save_picture(k); if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
+        .GetNewer { now } => { if was is .Settings { a.over = .Settings }; a.newer_get(now) }
         .AskNewer => { if was is .Settings { a.over = .Settings }; a.newer_ask() }
         .TryCard => { a.card_do(.Try); if was is .Settings { a.over = .Settings } }
         .Web(url) => { a.browse(url); if was is .Settings { a.over = .Settings } else if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }

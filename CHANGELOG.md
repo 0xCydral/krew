@@ -2,6 +2,13 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.3
+
+- **The update button updates.** One click on **Update**, at the foot of the list of channels or under Settings, About: Krew fetches the new version, checks it
+  against the fingerprint GitHub gives of it, closes, and opens again as it was, in the new version. Until now the button only opened the page of releases.
+  In a call it asks first, as it ends the call. Should anything go wrong, the version you have comes back and Krew says so.
+- A Krew that was only unpacked from the zip still leads to that page.
+
 ## 0.9.2
 
 - **The sound of a friend's screen no longer breaks up when somebody uses the line too.** When a screen comes straight from a friend and the line got

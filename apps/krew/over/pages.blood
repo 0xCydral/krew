@@ -126,7 +126,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(flag("hide_told", a.t("What notifications say"), a.t("They only tell that there is a new message"), p.hide_told))
         }
         .About => {
-            if (p.newer || a.newer_asked is .Newer) && newer_than(p.newer_is, VERSION) { f.entries.push(way(a.tv("Version {version} is out", [("version", "${p.newer_is.replace("v", "")}")]), a.t("What is new in it, and how to get it"), a.t("Get it"), .Web(RELEASES))) }
+            if (p.newer || a.newer_asked is .Newer) && newer_than(p.newer_is, VERSION) { f.entries.push(way(a.tv("Version {version} is out", [("version", "${p.newer_is.replace("v", "")}")]), a.fresh_hint(), if a.can_renew { a.t("Update") } else { a.t("Get it") }, .GetNewer { now: false })) }
             f.entries.push(Entry { kind: .Sign })
             f.entries.push(Entry { label: a.t("A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w."), kind: .Note })
             f.entries.push(way(a.t("Its source and what is new"), a.t("Opens in your browser"), a.t("Open"), .Web(HOME_PAGE)))

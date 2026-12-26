@@ -1,5 +1,6 @@
 /// A quiet word about a new version. GitHub is asked for the newest release at the start, then at most once an hour, and when the user wants to know; it is told nothing: not who asks, and
-/// not which version is here. Nothing is fetched or started; the word leads to the page of releases.
+/// not which version is here. Nothing is fetched or started until the user presses the button; then `fresh_worker` puts the newer one in place.
+/// A Krew that its setup did not install cannot be replaced that way: there the button leads to the page of releases.
 namespace krew
 
 const NEWER_EVERY: i64 = 3_600_000
@@ -54,6 +55,46 @@ pub fn App.newer_hint(a: App) -> str {
     }
 }
 
+/// The user wants the newer one.
+pub fn App.newer_get(mut a: App, now: bool) {
+    if !(a.fresh is .No) { return }
+    if !a.can_renew { a.browse(RELEASES); return }
+    if !now && !(a.call.state is .Off) {
+        a.deed(sure(a.t("Update now?"), a.t("Krew closes for a moment, and that ends your call"), a.t("Update"), .GetNewer { now: true }))
+        return
+    }
+    a.fresh = .Fetching(0)
+    a.wish(.Fresh)
+    a.newer_page()
+}
+
+pub fn App.fresh_came(mut a: App, step: Fresh) {
+    match step {
+        .Stuck(why) => { a.fresh = .No; a.prefs.newer_try = ""; a.wish(.Save); a.fail(why) }
+        // From here on the setup may end this program at any moment.
+        .Placing => { a.fresh = .Placing; a.prefs.newer_try = a.prefs.newer_is.clone(); a.wish(.Save) }
+        _ => a.fresh = step.clone()
+    }
+    a.newer_page()
+}
+
+/// At the start: whether the setup that was started last has done its work.
+pub fn App.fresh_landed(mut a: App) {
+    let tried = std.mem.replace(mut a.prefs.newer_try, "")
+    if tried == "" { return }
+    a.wish(.Save)
+    if newer_than(tried, VERSION) { a.fail("The new version could not be put in place") } else { a.say(a.tv("Krew is up to date: {version}", [("version", VERSION)]), false) }
+}
+
+/// What stands under the button that brings it.
+pub fn App.fresh_hint(a: App) -> str {
+    match a.fresh {
+        .Fetching(n) => a.tv("Fetching it: {n} %", [("n", "$n")])
+        .Placing => a.t("Krew closes now and opens again by itself")
+        _ => if a.can_renew { a.t("Krew closes for a moment and opens again by itself") } else { a.t("What is new in it, and how to get it") }
+    }
+}
+
 /// The page it stands on tells what is new at once.
 priv fn App.newer_page(mut a: App) {
     if !(a.over is .Settings) || !(a.page is .About) { return }
@@ -92,14 +133,20 @@ pub fn draw_newer(a: App, s: Skin, mut v: ui.View<Msg>) {
     put(mut v, "newer", 0, RAIL + 8.0, a.h - foot - 36.0, w, 36.0, s.make(.Chip)) { mut v =>
         coat(mut v, s, .Chip, w, 36.0)
         let over = on(mut v, "go", 0)
-        tap(mut v, "go", 0, 1.0, 1.0, w - 38.0, 34.0, s.ghost(), .Do(.Web(RELEASES))) { mut v =>
+        tap(mut v, "go", 0, 1.0, 1.0, w - 38.0, 34.0, s.ghost(), .Do(.GetNewer { now: false })) { mut v =>
             icon(mut v, "i", 0, .Download, 10.0, 9.0, 16.0, s.foam)
-            let t = cut(mut v, a.tv("Version {version} is out", [("version", "$version")]), 13.0, ui.FACE_MEDIUM, w - 78.0)
+            let words = match a.fresh {
+                .Fetching(n) => a.tv("Fetching it: {n} %", [("n", "$n")])
+                .Placing => a.t("Opens again in a moment")
+                _ => if a.can_renew { a.tv("Update to {version}", [("version", "$version")]) } else { a.tv("Version {version} is out", [("version", "$version")]) }
+            }
+            let t = cut(mut v, words, 13.0, ui.FACE_MEDIUM, w - 78.0)
             say(mut v, t, 34.0, 0.0, w - 72.0, 34.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.text } })
         }
-        knob(mut v, s, "put", .Cross, w - 35.0, 3.0, 30.0, false, a.t("Not now"), .PutNewer)
+        if a.fresh is .Fetching(n) { plate(mut v, 10.0, 32.0, (w - 20.0) * n.to_f32() / 100.0, 2.0, 1.0, s.foam) }
+        if a.fresh is .No { knob(mut v, s, "put", .Cross, w - 35.0, 3.0, 30.0, false, a.t("Not now"), .PutNewer) }
     }
-    if on_newer(mut v) { tip_over(a, s, mut v, a.t("Opens the page of releases in your browser"), w * 0.5, a.h - foot - 36.0) }
+    if a.fresh is .No && on_newer(mut v) { tip_over(a, s, mut v, if a.can_renew { a.t("Krew closes for a moment and opens again by itself") } else { a.t("Opens the page of releases in your browser") }, w * 0.5, a.h - foot - 36.0) }
 }
 
 priv fn on_newer(mut v: ui.View<Msg>) -> bool { let id = v.id_at("newer", 0).child("in").child("go").index(0).child("in"); v.is_hovered(id) }
@@ -163,4 +210,48 @@ test "the button asks at once and says what came of it" {
     a.newer_asked = .No
     a.newer_came("")
     assert a.newer_asked is .No
+}
+
+test "the button puts the newer one in place, asks first in a call, and says what became of it" {
+    let a = App { signed: true, now: 1_800_000_000_000, can_renew: true }
+    a.newer_came("v99.0.0")
+    a.wishes.clear()
+    a.deed(.GetNewer { now: false })
+    let asks: u64 = 0
+    a.deed(.GetNewer { now: false })
+    for w in a.wishes { if w is .Fresh { asks += 1 } }
+    assert asks == 1 && a.fresh == .Fetching(0)
+    a.fresh_came(.Fetching(42))
+    assert a.fresh_hint() == "Fetching it: 42 %"
+    a.fresh_came(.Placing)
+    assert a.prefs.newer_try == "v99.0.0"
+    // It went no further: all is as before, and it can be tried again.
+    a.fresh_came(.Stuck("The new version could not be put in place"))
+    assert a.fresh == .No && a.prefs.newer_try == "" && a.toasts.len() == 1 && a.toasts[0].bad
+    // In a call it is asked for first.
+    a.wishes.clear()
+    a.toasts.clear()
+    a.call.state = .Up
+    a.deed(.GetNewer { now: false })
+    assert a.over is .Ask { .. } && a.fresh == .No
+    a.deed(.GetNewer { now: true })
+    assert a.fresh == .Fetching(0)
+    // One that was only unpacked leads to the page.
+    let b = App { signed: true }
+    b.deed(.GetNewer { now: false })
+    let led = false
+    for w in b.wishes { if w is .Browse(u) { led = u == RELEASES } }
+    assert led && b.fresh == .No
+    // The next start knows whether it worked.
+    let c = App { signed: true }
+    c.prefs.newer_try = "v99.0.0"
+    c.fresh_landed()
+    assert c.toasts.len() == 1 && c.toasts[0].bad && c.prefs.newer_try == ""
+    let d = App { signed: true }
+    d.prefs.newer_try = "v$VERSION"
+    d.fresh_landed()
+    assert d.toasts.len() == 1 && !d.toasts[0].bad && d.toasts[0].text.contains(VERSION)
+    let e = App { signed: true }
+    e.fresh_landed()
+    assert e.toasts.len() == 0
 }

@@ -12,6 +12,8 @@ pub enum Wish {
     NoPast
     /// GitHub is asked which release is the newest.
     Newest
+    /// The newest one takes the place of this one.
+    Fresh
     Say(str)
     Ask(Job)
     /// Messages go out one after the other, in the order they were written.
@@ -96,6 +98,8 @@ pub enum Deed {
     TryCard
     /// Asks at once whether there is a newer Krew.
     AskNewer
+    /// Puts the newer Krew in place of this one; `now` without asking, though it ends a call.
+    GetNewer { now: bool }
     Reply { id: u64 }
     /// Shows the conversation a message is part of by itself.
     Chain { id: u64 }
@@ -539,6 +543,8 @@ pub struct Prefs {
     pub newer_at: i64 = 0
     pub newer_is: str = ""
     pub newer_put: str = ""
+    /// The version whose setup was started last, until the next start has seen what came of it.
+    pub newer_try: str = ""
     /// Discord's /tts messages read aloud: 0 in the channel looked at, 1 in every channel, 2 never.
     pub tts: u8 = 0
 }
@@ -576,6 +582,9 @@ pub struct App {
     /// Whether this run has asked for a newer version yet, and what came of the user's own asking.
     pub newer_begun: bool = false
     pub newer_asked: Asked = .No
+    /// How far the newer one has come, and whether this one can be replaced at all.
+    pub fresh: Fresh = .No
+    pub can_renew: bool = false
     /// The account shown is made up and nothing leaves the program.
     pub demo: bool = false
     /// There is an icon beside the clock for this run.

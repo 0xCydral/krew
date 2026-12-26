@@ -1,7 +1,7 @@
 /// A Discord client: gateway, REST and window, all in Blood. What the desktop does for it is in `desk`.
 Package {
     name: "krew"
-    version: "0.9.2"
+    version: "0.9.3"
     entry: "krew.main"
     // No C of its own: `Runs` asks Windows which programs run, and `Meter.Host` is made of the toolkit's.
     ffi: Ffi { symbols: ["CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "CloseHandle"] }

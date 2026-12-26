@@ -813,6 +813,44 @@ uint64_t desk_quit_running(uint64_t ms) {
     return said;
 }
 
+// ---- a program that goes on without this one ----
+
+static HANDLE apart;
+
+/// The children above end with this program, which is right for helpers. A setup that replaces this program must not: it gets none of our
+/// handles, no job of ours, and stands in the folder of its own file, so that nothing keeps ours.
+uint64_t desk_apart_start(const uint8_t *path, uint64_t path_len, const uint8_t *words, uint64_t words_len) {
+    wchar_t            *p = wide(path, path_len), *w = wide(words, words_len);
+    const size_t        room = (p ? wcslen(p) : 0) + (w ? wcslen(w) : 0) + 4;
+    wchar_t            *line = calloc(room, sizeof *line), *dir = p ? _wcsdup(p) : NULL, *cut = dir ? wcsrchr(dir, L'\\') : NULL;
+    STARTUPINFOW        how = { sizeof how };
+    PROCESS_INFORMATION got = {0};
+    BOOL                good = FALSE;
+    if (cut) *cut = 0;
+    // A quote in the path would end it early; no path has one.
+    if (p && *p && w && line && cut && !wcschr(p, L'"')) {
+        swprintf(line, room, L"\"%ls\" %ls", p, w);
+        good = CreateProcessW(p, line, NULL, NULL, FALSE, CREATE_BREAKAWAY_FROM_JOB, NULL, dir, &how, &got);
+        if (!good) good = CreateProcessW(p, line, NULL, NULL, FALSE, 0, NULL, dir, &how, &got);
+    }
+    free(p); free(w); free(line); free(dir);
+    if (!good) return 0;
+    CloseHandle(got.hThread);
+    if (apart) CloseHandle(apart);
+    apart = got.hProcess;
+    return 1;
+}
+
+uint64_t desk_apart_ended(uint64_t ms) {
+    DWORD code = 1;
+    if (!apart) return 2;
+    if (WaitForSingleObject(apart, (DWORD)ms) == WAIT_TIMEOUT) return 0;
+    GetExitCodeProcess(apart, &code);
+    CloseHandle(apart);
+    apart = NULL;
+    return (uint64_t)code + 1;
+}
+
 // ---- emoji ----
 
 // Microsoft has Direct2D and DirectWrite for C++ alone. This is all that is needed of them: places in the

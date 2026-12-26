@@ -132,6 +132,16 @@ pub fn set_start_with_windows(on: bool) -> bool needs { Native } {
     match std.os.target() { .Windows => Native.start_set(if on { 1 } else { 0 }) != 0, _ => false }
 }
 
+/// Starts a program that is no helper of this one and goes on when this one ends, such as a setup. One at a time; only on Windows.
+pub fn start_apart(path: str, words: str) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.apart_start(std.bytes.of_str(path.replace("/", "\\")), std.bytes.of_str(words)) != 0, _ => false }
+}
+
+/// Waits so long for it: the number it ended with, or nothing while it runs.
+pub fn apart_ended(ms: u64) -> Option<u64> needs { Native } {
+    match std.os.target() { .Windows => { let n = Native.apart_ended(ms); if n == 0 { .None } else { .Some(n - 1) } }, _ => .Some(1) }
+}
+
 /// What is written in the registry to start the program: its path in quotes, and `--hidden`.
 pub fn start_command(exe: str) -> str { "\"$exe\" --hidden" }
 
