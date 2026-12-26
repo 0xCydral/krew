@@ -59,6 +59,8 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
         "try" => if a.demo && w.len() > 1 { a.try_out(w[1]); true } else { false }
         // In the made-up account: everybody in the call is reached over Overlan, or nobody has it.
         "near" => { if !a.demo { return false }; let all = [Near { member: 7, name: "over there", user: u, ms: 24, loss: 0 } for u in a.callers(a.call.channel) if u != a.store.me.id]; a.nears_told("voice", true, all) }
+        // Only the first of them is reached, the others by way of Discord.
+        "half" => { if !a.demo { return false }; let all: Vec<Near> = []; for u in a.callers(a.call.channel) { if u != a.store.me.id && all.len() == 0 { all.push(Near { member: 7, name: "over there", user: u, ms: 24, loss: 0 }) } }; a.nears_told("voice", true, all) }
         "apart" => a.demo && a.nears_told("voice", false, [])
         "sounds" => { a.open_shelf(.Sounds { channel: a.open }); true }
         // In the made-up account, somebody in the call plays a sound of the soundboard.

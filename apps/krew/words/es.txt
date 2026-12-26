@@ -4587,8 +4587,20 @@ no loss
 {names}, {names2} and {n} more
     {names}, {names2} y {n} más
 
-Straight to {name}: up to 1440p and 60 a second, whatever you choose here.
-    Directo a {name}: hasta 1440p y 60 por segundo, elijas lo que elijas aquí.
+Straight to {name}, without Discord's limits.
+    Directo a {name}, sin los límites de Discord.
+
+Straight to {name}: up to 1440p and 60 a second. Through Discord, as chosen here: {name2}.
+    Directo a {name}: hasta 1440p y 60 por segundo. Por Discord, como lo elijas aquí: {name2}.
+
+Straight, up to 1440p and 60 a second
+    Directo, hasta 1440p y 60 por segundo
+
+Sharpness and frames
+    Nitidez y cuadros
+
+Sharpness through Discord
+    Nitidez por Discord
 
 Friends who have Krew and are in Overlan with you get it finer, straight from this computer.
     Tus amigos con Krew que están contigo en Overlan la ven mejor, directo desde esta computadora.

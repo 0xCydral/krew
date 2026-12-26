@@ -50,6 +50,25 @@ test "who can be reached is said in the panel and in their menu" {
     assert a.friend_ok(4, 7) == .Some(true) && a.prefs.ears.friends.len() == 1
 }
 
+test "the panel says who gets the screen straight, and who by way of Discord" {
+    let a = App {}
+    a.store.me.id = 1
+    a.call = Call { state: .Up, channel: 301 }
+    for u in [1u64, 7, 8] { a.store.voices.insert(u, Voice { user: u, channel: 301 }) }
+    assert !a.all_straight() && a.by_discord() == [7, 8]
+    assert a.nears_told("voice", true, [Near { member: 4, user: 7 }])
+    assert !a.all_straight() && a.by_discord() == [8] && a.straight_word().contains("Through Discord, as chosen here: ")
+    // What Discord locks is said while somebody depends on it, and no longer once nobody does.
+    a.store.nitro = 0
+    a.show_do(.Fine(1080))
+    assert a.show.locked != ""
+    assert a.nears_told("voice", true, [Near { member: 4, user: 7 }, Near { member: 5, user: 8 }])
+    assert a.all_straight() && a.straight_word().ends_with("without Discord's limits.")
+    // Whoever was said to be somebody else gets Discord's.
+    a.answer_claim(8, false)
+    assert !a.all_straight() && a.by_discord() == [8]
+}
+
 test "what is chosen for screens that go straight is kept, and told to the helper" {
     let p = Prefs {}
     p.ears.straight_most = 25

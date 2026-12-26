@@ -2,6 +2,12 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.4
+
+- **Sharing a screen no longer shows locks that do not count.** What goes straight to a friend over Overlan was never held back by Discord's limits, but the
+  panel showed 1080p and 1440p with a lock all the same. When everybody in the call gets it straight, the locks are gone and it says "Straight, up to 1440p and 60 a second".
+- When only some do, it says who gets it straight and who by way of Discord, and that the choice is for the latter.
+
 ## 0.9.3
 
 - **The update button updates.** One click on **Update**, at the foot of the list of channels or under Settings, About: Krew fetches the new version, checks it

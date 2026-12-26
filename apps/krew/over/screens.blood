@@ -235,7 +235,7 @@ pub fn App.show_waits(a: App) -> bool { a.over is .Screens && (a.show.going != 0
 // ---- where they stand ----
 
 pub fn App.screens_w(a: App) -> f32 { std.num.min(if a.show.asks { 880.0 } else { 1120.0 }, a.w - 40.0) }
-priv fn App.screens_line(a: App) -> f32 { if a.show.wrong != "" || a.show.locked != "" { 38.0 } else { 0.0 } }
+priv fn App.screens_line(a: App) -> f32 { if a.show.wrong != "" || a.show.locked != "" && !a.all_straight() { 38.0 } else { 0.0 } }
 /// The foot: what one chooses, and under it who gets the screen straight and does not depend on that, where there is something to say.
 priv fn App.show_foot(a: App) -> f32 { if a.straight_word() == "" { SHOW_FOOT } else { SHOW_FOOT + 30.0 } }
 /// A line of words takes its room from the list, so that what was clicked stays under the mouse.
@@ -396,15 +396,21 @@ priv fn draw_show_foot(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, liv
     // In a small window everything moves closer together.
     let tight = w < 866.0
     let (one, two, gap): (f32, f32, f32) = if tight { (54.0, 36.0, 12.0) } else { (69.0, 45.0, 18.0) }
-    choices(mut v, s, a.t("Sharpness"), x, y, one * 4.0) { mut v => for i in 0..FINENESS.len() {
-        let (n, name) = (FINENESS[i].0, a.t(FINENESS[i].1))
-        segment(mut v, s, "fine", i, name, i.to_f32() * one, one, fine == n, reach.most(n) > 0, .Showing(.Fine(n)))
-    } }
-    x += 4.0 * one + gap
-    choices(mut v, s, if tight { a.t("Frames") } else { a.t("Frames a second") }, x, y, two * 3.0) { mut v => for i in 0..SMOOTHNESS.len() {
-        segment(mut v, s, "smooth", i, "${SMOOTHNESS[i]}", i.to_f32() * two, two, smooth == SMOOTHNESS[i], reach.runs(SMOOTHNESS[i]), .Showing(.Smooth(SMOOTHNESS[i])))
-    } }
-    x += 3.0 * two + gap
+    if a.all_straight() {
+        // Locks would say that something is shut which nobody here depends on.
+        let wide = 4.0 * one + gap + 3.0 * two
+        choices(mut v, s, a.t("Sharpness and frames"), x, y, wide) { mut v => plaque(mut v, s, a.t("Straight, up to 1440p and 60 a second"), wide) }
+    } else {
+        // With some reached straight, it says for whom this is.
+        choices(mut v, s, if a.straight_to().len() > 0 { a.t("Sharpness through Discord") } else { a.t("Sharpness") }, x, y, one * 4.0) { mut v => for i in 0..FINENESS.len() {
+            let (n, name) = (FINENESS[i].0, a.t(FINENESS[i].1))
+            segment(mut v, s, "fine", i, name, i.to_f32() * one, one, fine == n, reach.most(n) > 0, .Showing(.Fine(n)))
+        } }
+        choices(mut v, s, if tight { a.t("Frames") } else { a.t("Frames a second") }, x + 4.0 * one + gap, y, two * 3.0) { mut v => for i in 0..SMOOTHNESS.len() {
+            segment(mut v, s, "smooth", i, "${SMOOTHNESS[i]}", i.to_f32() * two, two, smooth == SMOOTHNESS[i], reach.runs(SMOOTHNESS[i]), .Showing(.Smooth(SMOOTHNESS[i])))
+        } }
+    }
+    x += 4.0 * one + 3.0 * two + gap * 2.0
     // How wide "Smooth" and "Clear" are.
     let keep: f32 = if tight { 62.0 } else { 70.0 }
     choices(mut v, s, if tight { a.t("Keep it") } else { a.t("On a busy line, keep it") }, x, y, keep * 2.0) { mut v =>
@@ -443,6 +449,14 @@ priv fn segment(mut v: ui.View<Msg>, s: Skin, name: str, ix: u64, label: str, x:
         let from = std.f32.floor((w - tw) * 0.5)
         if shut { icon(mut v, "shut", 0, .Lock, from - 1.0, 10.5, 11.0, ink) }
         say(mut v, label, from + if shut { 13.0 } else { 0.0 }, 0.0, tw + 8.0, 32.0, Pen { size, face: if lit { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, color: ink })
+    }
+}
+
+/// What holds without a choice, lit as a chosen one is, but nothing to click.
+priv fn plaque(mut v: ui.View<Msg>, s: Skin, text: str, w: f32) {
+    put(mut v, "plaque", 0, 0.0, 0.0, w, 32.0, if s.office { ui.Style { radius: 4.0, bg: .Some(s.iris) } } else { ui.Style { radius: 8.0, ..s.make(.Lit) } }) { mut v =>
+        if !s.office { coat_as(mut v, s, .Lit, w, 32.0, 8.0) }
+        say(mut v, cut(mut v, text, 13.0, ui.FACE_SEMIBOLD, w - 16.0), 0.0, 0.0, w, 32.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: if s.office { s.back } else { s.hi }, mid: true })
     }
 }
 

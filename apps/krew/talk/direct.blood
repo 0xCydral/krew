@@ -70,13 +70,26 @@ pub fn Near.line(n: Near, l: Lang = .English) -> str {
     "${l.t("Direct")}: $ms${if n.loss < 0 { "" } else if n.loss == 0 { ", ${l.t("no loss")}" } else { ", ${l.tv("{n} % lost", [("n", "${n.loss}")])}" }}"
 }
 
-/// One line for the panel where one's screen is shared: who gets it straight, or what Overlan would give. Empty when there is nothing to say.
+/// Those in the call whom only Discord's stream reaches: for them alone counts what the account may.
+pub fn App.by_discord(a: App) -> Vec<u64> { let near = a.straight_to(); [u for u in a.callers(a.call.channel) if u != a.store.me.id && !near.contains(u)] }
+
+/// Whether the screen goes straight to everybody here, so that nothing Discord allows or locks matters.
+pub fn App.all_straight(a: App) -> bool { a.straight_to().len() > 0 && a.by_discord().len() == 0 }
+
+/// Some people in a few words.
+priv fn App.named(a: App, all: Vec<u64>) -> str {
+    let names = [a.store.name_in(a.guild(), u) for u in all]
+    if names.len() == 1 { names[0].clone() } else if names.len() == 2 { a.tv("{names} and {names2}", [("names", "${names[0]}"), ("names2", "${names[1]}")]) } else { a.tv("{names}, {names2} and {n} more", [("names", "${names[0]}"), ("names2", "${names[1]}"), ("n", "${names.len() - 2}")]) }
+}
+
+/// One line for the panel where one's screen is shared: who gets it straight and who does not, or what Overlan would give. Empty when there is nothing to say.
 pub fn App.straight_word(a: App) -> str {
     let all = a.straight_to()
     if all.len() > 0 {
-        let names = [a.store.name_in(a.guild(), u) for u in all]
-        let who = if names.len() == 1 { names[0].clone() } else if names.len() == 2 { a.tv("{names} and {names2}", [("names", "${names[0]}"), ("names2", "${names[1]}")]) } else { a.tv("{names}, {names2} and {n} more", [("names", "${names[0]}"), ("names2", "${names[1]}"), ("n", "${names.len() - 2}")]) }
-        return a.tv("Straight to {name}: up to 1440p and 60 a second, whatever you choose here.", [("name", "$who")])
+        let who = a.named(all)
+        let rest = a.by_discord()
+        if rest.len() == 0 { return a.tv("Straight to {name}, without Discord's limits.", [("name", "$who")]) }
+        return a.tv("Straight to {name}: up to 1440p and 60 a second. Through Discord, as chosen here: {name2}.", [("name", "$who"), ("name2", "${a.named(rest)}")])
     }
     let company = a.callers(a.call.channel).len() > 1
     if a.overlan == .Some(false) && company && !a.prefs.ears.straight_put { return a.t("Friends who have Krew and are in Overlan with you get it finer, straight from this computer.") }
