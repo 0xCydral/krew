@@ -1100,6 +1100,21 @@ def breaks(pcm, hz):
     if usual < 1e-4: return list(range(len(part)))
     return [i for i in range(1, len(part)) if abs(part[i]) < 0.8 * usual or abs(part[i - 1]) >= 0.8 * usual and abs(cmath.phase(part[i] / part[i - 1])) > 0.25]
 
+class Stalls:
+    """Knows when the computer of the test itself stood still, for which no program can do anything: a thread before all others that
+    wants to wake every 5 ms, and notes when it did not for 30."""
+    def __init__(self): self.at, self.over = [], False; threading.Thread(target=self._go, daemon=True).start()
+    def _go(self):
+        import ctypes
+        ctypes.windll.kernel32.SetThreadPriority(ctypes.c_void_p(-2), 15); last = time.monotonic()
+        while not self.over:
+            time.sleep(0.005); now = time.monotonic()
+            if now - last > 0.03: self.at.append((last, now))
+            last = now
+    def told(self, broken, began):
+        """The breaks that came with none of them, or within half a second after."""
+        return [i for i in broken if not any(a - 0.1 <= began + i / 100 <= b + 0.5 for a, b in self.at)]
+
 def where(broken):
     """The breaks that lie together as one: from when, and for how long."""
     runs = []
@@ -1137,9 +1152,12 @@ def stream_sound_whole():
         b.do("look", id="theirs", user="1", on=True, w=400, h=300)
         A, _ = tone_player(HEARD, 710); tones.append(A)
         hears(b, 710, seconds=1.0, pure=0.95); time.sleep(1)
-        found = {}
+        found, parts, stalls = {}, [], Stalls()
         def listen(name, during):
-            at = b.heard_from(); during(); n = (b.heard_from() - at) / 8 / 48000; found[name] = breaks(b.heard(at, n), 710)
+            began = time.monotonic(); at = b.heard_from(); during(); parts.append((name, began, at, (b.heard_from() - at) / 8 / 48000))
+        def look(name, began, at, n):
+            every = breaks(b.heard(at, n), 710); found[name] = stalls.told(every, began)
+            if len(every) > len(found[name]): print(f"note: {len(every) - len(found[name])} breaks while the computer itself stood still", flush=True)
             print(f"note: {name}: {len(found[name])} breaks: {where(found[name])}", flush=True)
         def come_and_go():
             for hz in (1100, 1300, 1700, 1900, 2300):
@@ -1154,6 +1172,8 @@ def stream_sound_whole():
         # The game's own sound does not wait for the game, and neither does the computer of who listens; all else here does.
         for h in (tones[0].pid, b.p.pid): hurry(h)
         listen("a game goes before everything else", lambda: game(0x8000))      # ABOVE_NORMAL_PRIORITY_CLASS
+        stalls.over = True
+        for p in parts: look(*p)
         with open(os.path.join(FOLDER, "u1.log"), errors="replace") as f: said = [l.strip() for l in f if "ran dry" in l or "left out" in l]
         if said: print(f"note: {len(said)} times: {said[:6]}", flush=True)
         ok(all(len(x) <= 1 for x in found.values()), "the sound has holes", {k: len(v) for k, v in found.items()})
@@ -1189,17 +1209,21 @@ def stream_sound_clocks():
             b.wait(on="video", user=a.user, timeout=6)
             b.do("look", id="theirs", user=a.user, on=True, w=400, h=300)
         for _, _, b in pairs: hears(b, 710, seconds=1.0, pure=0.95)
-        time.sleep(1); at = [b.heard_from() for _, _, b in pairs]
+        time.sleep(1); stalls = Stalls(); time.sleep(0.2); began = time.monotonic(); at = [b.heard_from() for _, _, b in pairs]
         time.sleep(110)                                # at 1000 millionths a tenth of a second
+        stalls.over = True
         took = [b.heard(k, 109) for (_, _, b), k in zip(pairs, at)]      # all of it before any is looked at: that work would hold up our own Discord
-        found = []
+        found, dry = [], []
         for (wrong, a, b), pcm in zip(pairs, took):
             found.append(breaks(pcm, 710))
             with open(os.path.join(FOLDER, a.name + ".log"), errors="replace") as f: said = [l.strip() for l in f if "ran dry" in l or "left out" in l]
+            dry += said
             print(f"note: a clock {wrong} millionths wrong: {len(found[-1])} breaks: {where(found[-1])}; {said[:4]}", flush=True)
-        # Where the whole computer stood still, both have it at the same moment, and no clock is to blame.
-        alone = [[i for i in x if not any(abs(i - k) < 30 for k in y)] for x, y in (found, found[::-1])]
-        ok(not any(alone) and all(len(x) <= 3 for x in found), "the sound has holes", [len(x) for x in found])
+        own = [stalls.told(x, began) for x in found]
+        print(f"note: the computer itself stood still {len(stalls.at)} times, {max([b - a for a, b in stalls.at] or [0]) * 1000:.0f} ms at most; apart from that: {[where(x) for x in own]}", flush=True)
+        # One packet that our own Discord sends late is bridged, which is seen here as a hundredth of a second or two. A clock leaves out 50 ms and more.
+        ok(all(len(x) <= 4 and not any(i + 1 in x and i + 2 in x for i in x) for x in own), "the sound has holes", [len(x) for x in own])
+        ok(stalls.at or not dry, "a program's sound ran dry or was cut", dry)
     finally:
         stop_tones(tones)
         for h in all_: close_helper(h)
@@ -1231,11 +1255,13 @@ def stream_sound_large():
         end = time.monotonic() + 5
         while not (r.watch(b) or {}).get("sound") and time.monotonic() < end: time.sleep(0.1)
         ok(r.watch(b)["sound"], "no sound directly", r.watch(b))
-        time.sleep(3); found = {}
+        time.sleep(3); found, parts = {}, []
         def listen(name, during):
-            since = len(b.h.events); at = b.h.heard_from(); during(); n = (b.h.heard_from() - at) / 8 / 48000; found[name] = breaks(b.h.heard(at, n), 710)
-            ways = [w["way"] for e in b.h.all(since=since, on="direct") for w in e["watches"]]
-            print(f"note: {name}: {len(found[name])} breaks: {where(found[name])}, by {[x for i, x in enumerate(ways) if not i or ways[i - 1] != x]}, {len(b.h.all(since=since, on='frame')) / 8:.0f} pictures a second", flush=True)
+            since = len(b.h.events); at = b.h.heard_from(); during(); parts.append((name, since, len(b.h.events), at, (b.h.heard_from() - at) / 8 / 48000))
+        def look(name, since, until, at, n):
+            found[name] = breaks(b.h.heard(at, n), 710); events = b.h.events[since:until]
+            ways = [w["way"] for e in events if e["on"] == "direct" for w in e["watches"]]
+            print(f"note: {name}: {len(found[name])} breaks: {where(found[name])}, by {[x for i, x in enumerate(ways) if not i or ways[i - 1] != x]}, {sum(e['on'] == 'frame' for e in events) / n:.0f} pictures a second", flush=True)
         def game():
             for _ in range((os.cpu_count() or 4) + 1): busy.append(subprocess.Popen([sys.executable, "-c", "while True: pass"]))
             time.sleep(8)
@@ -1251,6 +1277,7 @@ def stream_sound_large():
         r.net.cut(True); time.sleep(4)
         listen("by Discord", lambda: time.sleep(8))
         listen("by Discord, busy", game)
+        for p in parts: look(*p)
         ok(all(len(x) <= 2 for x in found.values()), "the sound has holes", {k: len(v) for k, v in found.items()})
     finally:
         directkit.Helper = plain

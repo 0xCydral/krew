@@ -1,7 +1,8 @@
 """A stand-in for Discord's voice servers: gateway, media relay and MLS delivery, on this machine."""
-import asyncio, base64, hashlib, json, os, random, struct, threading, time, traceback
+import asyncio, base64, hashlib, json, os, random, socket, struct, threading, time, traceback
 from crypt import Cipher
 from mls import ExternalSender, split_commit
+from overline import deaf_to_resets
 
 MODES = ["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"]
 
@@ -363,7 +364,10 @@ class Server(asyncio.DatagramProtocol):
     async def _start(self):
         self._tcp = await asyncio.start_server(self._client, "127.0.0.1", 0)
         self.endpoint = "ws://127.0.0.1:%d" % self._tcp.sockets[0].getsockname()[1]
-        self.udp, _ = await self.loop.create_datagram_endpoint(lambda: self, local_addr=("127.0.0.1", 0))
+        # On Windows a packet to somebody who has just hung up makes the next read fail, and asyncio then never reads again: nobody
+        # who comes later would find the media line.
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.setblocking(False); s.bind(("127.0.0.1", 0)); deaf_to_resets(s)
+        self.udp, _ = await self.loop.create_datagram_endpoint(lambda: self, sock=s)
         self.port = self.udp.get_extra_info("sockname")[1]
         self._tasks = [self.loop.create_task(self._reports())]
         if self.twcc:

@@ -309,7 +309,9 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
         std::thread([self, before] {
             name_thread("av-call");
             quick_thread();
+            int64_t from = now_ms();
             while (before && !before->ended() && !self->quit_) sleep_us(5000);
+            if (int64_t waited = now_ms() - from; waited > 200) say("call %s: the one before took %lld ms to end", self->id_.c_str(), (long long)waited);
             self->run();
         }).detach();
     }
@@ -431,7 +433,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
 
     // the gateway
     std::unique_ptr<web::Socket> ws_;
-    enum class Step { Hello, Ready, Discover, Description, Up, Resume } step_ = Step::Hello;
+    enum class Step { Hello, Ready, Discover, Description, Up, Resume } step_ = Step::Hello, step_told_ = Step(-1);
     int64_t step_at_ = 0;
     bool resumable_ = false, was_up_ = false, told_up_ = false, secure_ = false;
     int64_t seq_ack_ = -1;
@@ -1888,6 +1890,7 @@ void Call::timers()
 {
     int64_t now = now_ms();
     bool line = ws_ && !ws_->code() && ws_->fd() != kNoSocket;
+    if (std::exchange(step_told_, step_) != step_) say("call %s: step %d", id_.c_str(), int(step_));
     if (line && dave_) dave_->tick();
     if (line) {
         if (step_ != Step::Up && now - step_at_ > 12000) {

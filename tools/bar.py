@@ -215,6 +215,7 @@ def part_pages(k, run):
     check("pages: the window is large enough for two columns", w >= 1700, w)
     wide = min(max(w * 0.71, 1240), 1480); high = min(max(h - 100, 680), h - 40, 1040)
     for n in range(7): click(*k.at((w - wide) / 2 + 120, BAR + (h - high) / 2 + 66 + 38 * n + 18)); time.sleep(0.7); k.shot(f"page{n}")
+    click(*k.at((w - wide) / 2 + 120, BAR + (h - high) / 2 + 66 + 18)); time.sleep(0.4)      # the settings open where they were last
     keys("esc"); time.sleep(0.4); click(*k.bare(), times=2); time.sleep(0.6)
 
 
