@@ -107,7 +107,7 @@ test "somebody starting to show their screen in the call sounds, once" {
     let _ = a.heard_av(.Hello)
     a.call_news(.Seated { session: "sess", guild: 0, channel: 300 })
     a.call_news(.CallAt { guild: 0, channel: 300, endpoint: "voice.example", token: "tok" })
-    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0 })
+    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0, turn: 0 })
     a.wishes.clear()
     // Ana shows her screen while in the call.
     a.store.voices.insert(2, Voice { user: 2, channel: 300, live: true })
@@ -139,7 +139,7 @@ test "somebody already live when the call begins does not sound" {
     a.call_news(.Seated { session: "sess", guild: 0, channel: 300 })
     a.call_news(.CallAt { guild: 0, channel: 300, endpoint: "voice.example", token: "tok" })
     a.wishes.clear()
-    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0 })
+    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0, turn: 0 })
     assert alert_sounds(a, "live") == 0 && a.call.live.contains(2)
 }
 

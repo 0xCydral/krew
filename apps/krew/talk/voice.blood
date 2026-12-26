@@ -43,6 +43,11 @@ pub struct Call {
     pub with: Vec<u64> = []
     /// Who in the call was showing their screen when last looked, for the sound of one who starts.
     pub live: Vec<u64> = []
+    /// Which of all calls this is. The helper repeats it, for its last words about one call come when the next has begun.
+    pub turn: u64 = 0
+    /// The call that was left for this one, and whether Discord was asked a second time to let in.
+    pub from: u64 = 0
+    pub urged: bool = false
 }
 
 pub fn Call.be_loud(mut c: Call, user: u64, to: f32) {
@@ -199,7 +204,7 @@ pub enum AvNews {
     /// It ended. Or it could not be started at all.
     Gone
     Absent
-    Call { id: str, state: str, secure: bool, why: str, code: i64 }
+    Call { id: str, state: str, secure: bool, why: str, code: i64, turn: u64 }
     Ping { ms: i64 }
     /// `to` is how loud, from 0 to 1, where the helper says so.
     Talk { user: u64, is: bool, to: Option<f32> }
@@ -231,6 +236,8 @@ pub enum AvNews {
 pub const VOICE_MESSAGES: u64 = 70368744177664
 /// How long Discord gets to answer when a call is to be joined.
 const LET_IN: i64 = 15_000
+/// Who goes from one call into another and hears nothing for so long leaves outright and asks again.
+const URGE: i64 = 5_000
 /// A call that nobody takes.
 const RINGS: i64 = 60_000
 /// The helper is let go of when it had nothing to do for so long.
@@ -251,7 +258,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
     let id = jstr(n, "id")
     match jstr(n, "on") {
         "hello" => .Some(.Hello)
-        "call" => .Some(.Call { id, state: jstr(n, "state"), secure: jbool(n, "secure"), why: jstr(n, "why"), code: jnum(n, "code").to_i64() })
+        "call" => .Some(.Call { id, state: jstr(n, "state"), secure: jbool(n, "secure"), why: jstr(n, "why"), code: jnum(n, "code").to_i64(), turn: jnum(n, "turn") })
         "ping" => if id == "voice" { .Some(.Ping { ms: jnum(n, "ms").to_i64() }) } else { .None }
         "talk" => .Some(.Talk { user: jid(n, "user"), is: jbool(n, "is"), to: if jget(n, "to") is .Some(_) { .Some(ui.clamp01(jreal(n, "to") / 100.0)) } else { .None } })
         "voices" => {
@@ -425,8 +432,10 @@ pub fn App.join(mut a: App, channel: u64) {
     let there = a.callers(channel).len()
     a.end_shares()
     let had = !(a.call.state is .Off)
-    if had { a.av("hang", "\"id\":\"voice\"") }
-    a.call = Call { state: .Asking, channel, guild, since: a.now, rings: guild == 0 && there == 0, listening: stage, with: a.callers(channel) }
+    let from = a.call.channel
+    if had { a.av("hang", "\"id\":\"voice\""); a.call_over() }
+    a.calls_begun += 1
+    a.call = Call { state: .Asking, turn: a.calls_begun, from, channel, guild, since: a.now, rings: guild == 0 && there == 0, listening: stage, with: a.callers(channel) }
     a.hush_ring(channel)
     a.tell_place(guild, channel)
 }
@@ -594,7 +603,7 @@ priv fn App.connect(mut a: App) {
     a.call.state = .Joining
     a.call.since = a.now
     a.looks.clear()
-    a.av("call", "\"id\":\"voice\",\"kind\":\"voice\",\"endpoint\":${quoted(c.endpoint)},\"server\":\"$server\",\"channel\":\"${c.channel}\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(c.session)},\"token\":${quoted(c.token)},\"group\":\"${c.channel}\",\"own\":false,\"rate\":$rate")
+    a.av("call", "\"id\":\"voice\",\"kind\":\"voice\",\"endpoint\":${quoted(c.endpoint)},\"server\":\"$server\",\"channel\":\"${c.channel}\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(c.session)},\"token\":${quoted(c.token)},\"group\":\"${c.channel}\",\"own\":false,\"rate\":$rate,\"turn\":${a.call.turn}")
 }
 
 // ---- what Discord says about calls ----
@@ -602,11 +611,11 @@ priv fn App.connect(mut a: App) {
 pub fn App.call_news(mut a: App, e: Event) {
     match e {
         .Seated { session, guild, channel } => {
-            let _ = guild
             if a.call.state is .Off { return }
+            // The answers to leaving one call for another, and to what was said in the old one, come in between.
+            if a.call.state is .Asking && channel != a.call.channel && (channel == 0 || channel == a.call.from) { return }
             if channel == 0 {
-                // The answer to leaving one call for another comes in between.
-                if a.call.state is .Asking { return }
+                if guild != a.call.guild { return }
                 a.say("The call is over for you", false)
                 a.hang_up(false)
                 return
@@ -713,6 +722,12 @@ priv fn App.hush_ring(mut a: App, channel: u64) {
 
 /// Once in a while: what took too long.
 pub fn App.call_tick(mut a: App) {
+    if a.call.state is .Asking && a.call.from != 0 && !a.call.urged && a.now - a.call.since > URGE {
+        a.call.urged = true
+        let (guild, channel) = (a.call.guild, a.call.channel)
+        a.tell_place(0, 0)
+        a.tell_place(guild, channel)
+    }
     if a.call.state is .Asking | .Again && a.now - a.call.since > LET_IN {
         a.fail("Discord did not let you into the call")
         a.hang_up(true)
@@ -953,7 +968,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             if a.reel.id != "" { a.reel.id = ""; a.reel.wrong = a.t("It cannot be played here"); if a.helper is .Missing { a.reel = Reel {}; a.over = .None; a.browse(link) } }
             true
         }
-        .Call { id, state, secure, why, code } => { a.call_said(id, state, secure, why, code); true }
+        .Call { id, state, secure, why, code, turn } => { if id != "voice" || turn == 0 || turn == a.call.turn { a.call_said(id, state, secure, why, code) }; true }
         .Ping { ms } => { let news = a.call.ms != ms; a.call.ms = ms; news }
         .Talk { user, is, to } => {
             if to is .Some(l) { a.call.be_loud(user, l) }

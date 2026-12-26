@@ -18,7 +18,7 @@ priv fn sayings(a: App, what: str) -> u64 { let n: u64 = 0; for w in a.wishes { 
 priv fn stream_stands(mut a: App) {
     a.call_news(.Stream { key: "call:300:$SELF", server: 900, channel: 300, viewers: [] })
     a.call_news(.StreamAt { key: "call:300:$SELF", endpoint: "s.example", token: "t" })
-    let _ = a.heard_av(.Call { id: "s$SELF", state: "up", secure: true, why: "", code: 0 })
+    let _ = a.heard_av(.Call { id: "s$SELF", state: "up", secure: true, why: "", code: 0, turn: 0 })
 }
 
 test "Discord hears nothing before the person goes live" {

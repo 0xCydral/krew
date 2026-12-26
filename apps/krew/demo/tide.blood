@@ -191,7 +191,7 @@ pub fn tide_av(line: str) -> Option<Vec<AvNews>> {
     let n = doc.root()
     let id = jstr(n, "id")
     match jstr(n, "do") {
-        "call" => .Some(if id == "voice" { [.Call { id, state: "up", secure: true, why: "", code: 0 }, .Ping { ms: 18 }, .Talk { user: at_shore("Maren"), is: true, to: .Some(0.6) }] } else { [.Call { id: id.clone(), state: "up", secure: true, why: "", code: 0 }, .Sent { id, user: at_shore("Juniper"), is: true, w: 2580, h: 1080 }] })
+        "call" => .Some(if id == "voice" { [.Call { id, state: "up", secure: true, why: "", code: 0, turn: 0 }, .Ping { ms: 18 }, .Talk { user: at_shore("Maren"), is: true, to: .Some(0.6) }] } else { [.Call { id: id.clone(), state: "up", secure: true, why: "", code: 0, turn: 0 }, .Sent { id, user: at_shore("Juniper"), is: true, w: 2580, h: 1080 }] })
         "look" => {
             let key = "call:$id:${jid(n, "user")}"
             if !jbool(n, "on") { return .Some([.Dark(key)]) }

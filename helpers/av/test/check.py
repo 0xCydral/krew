@@ -506,8 +506,8 @@ def call_ends():
         e = x.wait(on="call", state="ended"); ok(e["code"] == code and e["why"], e)
     ok(b.wait(on="call", state="ended")["why"] != c.wait(on="call", state="ended")["why"])
     s.refuse = None; a.mark(); join(a, s, session="new")        # and it can call again
-    a.do("hang", id="c"); a.do("call", id="c", kind="voice", endpoint=s.endpoint, server="500", channel="77", user="1", session="new2", token="tok-1", group="77", own=False)
-    a.wait(on="call", state="ended"); a.wait(on="call", state="joining", since=a.events.index(a.wait(on="call", state="ended")))
+    a.do("hang", id="c"); a.do("call", id="c", kind="voice", endpoint=s.endpoint, server="500", channel="77", user="1", session="new2", token="tok-1", group="77", own=False, turn=9)
+    e = a.wait(on="call", state="ended"); ok("turn" not in e, e); e = a.wait(on="call", state="joining", since=a.events.index(e)); ok(e["turn"] == 9, e)
     [x.close() for x in (a, b, c)]
 
 @test

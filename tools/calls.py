@@ -152,10 +152,10 @@ class Run:
 
     def let_in(self, d):
         """What Discord answers to someone who goes somewhere, or changes there."""
-        first = not getattr(self, "inside", False)
-        self.inside = d["channel_id"] is not None
+        was, self.inside = getattr(self, "inside", None), d["channel_id"]
         self.event("VOICE_STATE_UPDATE", guild_id=d["guild_id"], channel_id=d["channel_id"], user_id=ME, session_id="s" + ME, self_mute=d["self_mute"], self_deaf=d["self_deaf"], self_video=d["self_video"], mute=False, deaf=False, suppress=False)
-        if self.inside and first:
+        # As Discord does, for each call that one comes to, another of the same server too.
+        if self.inside and self.inside != was:
             where = {"guild_id": d["guild_id"]} if d["guild_id"] else {"guild_id": None, "channel_id": d["channel_id"]}
             self.event("VOICE_SERVER_UPDATE", **where, token="tok-" + ME, endpoint=self.voice.endpoint)
 
@@ -322,6 +322,42 @@ def voice():
         shot 5.png
     """, told).go(during)
     return r
+
+
+def swap():
+    """In a call, a click on another voice channel goes over to it, and stays there."""
+    LOFT = "2005"
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.5)
+        # It stands above the other, so that who comes and goes moves neither.
+        r.event("CHANNEL_CREATE", id=LOFT, type=2, name="Loft", position=0, guild_id=HALL, parent_id=None, permission_overwrites=[])
+        r.place(ANA, LOFT)
+        a = r.ana(channel=LOFT)
+        r.check("is in the first call", until(lambda: [d["channel_id"] for d in r.said(4)] == [ROOM] and ME in r.voice.rooms[HALL].conns, 12), r.said(4))
+        until(lambda: len(r.said(4)) > 1, 10)
+        time.sleep(3)
+        r.check("goes over to the other and leaves neither", [d["channel_id"] for d in r.said(4)] == [ROOM, LOFT], [d["channel_id"] for d in r.said(4)])
+        r.check("is at the voice server", until(lambda: ME in r.voice.rooms[HALL].conns, 3))
+        g = good(lambda: av.hears(a, 440))
+        r.check("and is heard there", g is True, g)
+
+    return Run("swap", """
+        wait 1200
+        click 40 105
+        wait 2300
+        shot 1.png
+        click 160 252
+        wait 4000
+        shot 2.png
+        click 160 190
+        wait 6500
+        shot 3.png
+    """, told).go(during)
 
 
 def parts():
@@ -1617,7 +1653,7 @@ def whole(name="whole"):
     return r
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole, "rested": rested, "parts": parts, "reads": reads,
+runs = {"voice": voice, "swap": swap, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole, "rested": rested, "parts": parts, "reads": reads,
         "straight": straight, "straight-1": lambda: straight(1)}
 if not WINDOWS:
     runs["falls"] = falls

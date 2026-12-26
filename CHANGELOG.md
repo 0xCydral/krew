@@ -2,6 +2,12 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.5
+
+- **A click on another voice channel goes over to it again.** Who was in a call and clicked another voice channel was put out of the first and never came to the second:
+  the end of the old call was taken for the end of the new one. It happened with every such change.
+- Should Discord not answer such a change within five seconds, Krew asks once more by itself.
+
 ## 0.9.4
 
 - **Sharing a screen no longer shows locks that do not count.** What goes straight to a friend over Overlan was never held back by Discord's limits, but the

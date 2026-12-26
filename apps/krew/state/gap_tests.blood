@@ -29,7 +29,7 @@ priv fn up(mut a: App) {
     let _ = a.heard_av(.Hello)
     a.call_news(.Seated { session: "sess", guild: 0, channel: 300 })
     a.call_news(.CallAt { guild: 0, channel: 300, endpoint: "voice.example", token: "tok" })
-    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0 })
+    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0, turn: 0 })
 }
 
 // ---- calls ----
@@ -84,7 +84,7 @@ test "a call is joined once Discord has named both the session and the server, i
     a.call_news(.Seated { session: "sess", guild: 0, channel: 300 })
     let l = av_lines(a, "call")
     assert l.len() == 1 && l[0].contains("\"server\":\"300\"") && l[0].contains("\"session\":\"sess\"") && l[0].contains("\"group\":\"300\"")
-    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0 })
+    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0, turn: 0 })
     assert a.call.state is .Up && a.call.secure
 }
 
@@ -145,11 +145,58 @@ test "a call nobody lets one into ends, and so does one taken over elsewhere" {
     for l in gate_lines(mut b) { assert !l.contains("\"channel_id\":null") }
 }
 
+test "who goes from one call into another stays in the new one, whatever is still said of the old" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    let old = a.call.turn
+    a.wishes.clear()
+    a.store.channels.insert(301, Channel { id: 301, kind: .Dm })
+    a.join(301)
+    assert av_lines(a, "hang").len() == 1 && a.call.state is .Asking && a.call.turn != old
+    // The helper's last word about the old call, and Discord's about having left it.
+    let _ = a.heard_av(.Call { id: "voice", state: "ended", secure: false, why: "", code: 0, turn: old })
+    a.call_news(.Seated { session: "sess", guild: 0, channel: 300 })
+    a.call_news(.Seated { session: "sess", guild: 0, channel: 0 })
+    assert a.call.state is .Asking && a.call.channel == 301 && a.toasts.len() == 0
+    a.call_news(.Seated { session: "sess", guild: 0, channel: 301 })
+    a.call_news(.CallAt { guild: 0, channel: 301, endpoint: "voice.example", token: "tok" })
+    let l = av_lines(a, "call")
+    assert l.len() == 1 && l[0].contains("\"channel\":\"301\"") && l[0].contains("\"turn\":${a.call.turn}")
+    // It may come this late as well, and so may the word about having left the call of a server.
+    let _ = a.heard_av(.Call { id: "voice", state: "ended", secure: false, why: "", code: 0, turn: old })
+    a.call_news(.Seated { session: "sess", guild: 100, channel: 0 })
+    assert a.call.state is .Joining
+    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0, turn: a.call.turn })
+    assert a.call.state is .Up && a.call.channel == 301
+    for x in gate_lines(mut a) { assert !x.contains("\"channel_id\":null") }
+    // Its own end still counts.
+    let _ = a.heard_av(.Call { id: "voice", state: "ended", secure: false, why: "gone", code: 4006, turn: a.call.turn })
+    assert a.call.state is .Off
+}
+
+test "a change of calls that Discord does not answer is asked for once more" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.store.channels.insert(301, Channel { id: 301, kind: .Dm })
+    a.join(301)
+    a.wishes.clear()
+    a.now += 4_000
+    a.call_tick()
+    assert gate_lines(mut a).len() == 0
+    a.now += 2_000
+    a.call_tick()
+    a.call_tick()
+    let l = gate_lines(mut a)
+    assert l.len() == 2 && l[0].contains("\"channel_id\":null") && l[1].contains("\"channel_id\":\"301\"") && a.call.state is .Asking
+}
+
 test "being moved or put out waits for Discord's word" {
     let a = caller()
     a.join(300)
     up(mut a)
-    let _ = a.heard_av(.Call { id: "voice", state: "ended", secure: false, why: "", code: 4014 })
+    let _ = a.heard_av(.Call { id: "voice", state: "ended", secure: false, why: "", code: 4014, turn: 0 })
     assert a.call.state is .Again
     a.call_news(.Seated { session: "sess", guild: 0, channel: 0 })
     assert a.call.state is .Off

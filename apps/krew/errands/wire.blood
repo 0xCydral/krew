@@ -24,7 +24,7 @@ pub fn Site.of_env() -> Site needs { std.sys.Env } {
     s
 }
 
-pub const VERSION: str = "0.9.4"
+pub const VERSION: str = "0.9.5"
 
 /// Discord asks bots to name themselves this way; a user account's client names itself plainly.
 pub fn agent(token: str) -> str { if token.starts_with("Bot ") { "DiscordBot (Krew, ${VERSION})" } else { "krew/${VERSION}" } }

@@ -66,6 +66,7 @@ struct Server {
     std::string endpoint, server, channel, user, session, token;
     uint64_t group = 0;
     int rate = 64000;  // of a voice, as the channel has it
+    int turn = 0;      // which of the app's calls this is; it is repeated with each state
 };
 
 // What the call plays, kept for the streams that are heard beside it. Only the thread of the speakers uses it.
@@ -523,6 +524,7 @@ void Call::state(const char* what, const std::string& why, int code)
 {
     Obj o;
     o.s("on", "call").s("id", id_).s("state", what);
+    if (server_.turn) o.i("turn", server_.turn);
     secure_ = dave_ && dave_->secure();
     if (!strcmp(what, "up")) {
         o.b("secure", secure_);
@@ -2039,7 +2041,7 @@ void join(const Json& c)
 {
     std::string id = c.str("id");
     Server s{c.str("endpoint"), c.str("server"), c.str("channel"), c.str("user"), c.str("session"), c.str("token"),
-             strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10), c.integer("rate", 64000, 8000, 384000)};
+             strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10), c.integer("rate", 64000, 8000, 384000), c.integer("turn", 0, 0, 1 << 30)};
     if (id.empty() || s.endpoint.empty() || s.user.empty()) return;
     if (c.has("direct_known")) direct::seed_known(c["direct_known"]);
     if (auto old = find(id)) return old->move(std::move(s));

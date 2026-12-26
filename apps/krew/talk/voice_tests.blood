@@ -41,9 +41,9 @@ test "a stream that has the call in it too is told of once, and its sound can be
 
 test "the end of a stream one left does not end the same stream watched again" {
     let a = App { w: 1240.0, h: 800.0, scale: 1.0, now: 1_000_000, open: 300, signed: true, demo: true, helper: .Up, call: Call { state: .Up, channel: 300 }, shares: [Share { key: "call:300:42", user: 42 }] }
-    let ended = AvNews.Call { id: "s42", state: "ended", secure: false, why: "", code: 0 }
+    let ended = AvNews.Call { id: "s42", state: "ended", secure: false, why: "", code: 0, turn: 0 }
     assert a.heard_av(ended.clone()) && a.shares.len() == 1
-    let _ = a.heard_av(.Call { id: "s42", state: "joining", secure: false, why: "", code: 0 })
+    let _ = a.heard_av(.Call { id: "s42", state: "joining", secure: false, why: "", code: 0, turn: 0 })
     let _ = a.heard_av(ended.clone())
     assert a.shares.len() == 0
 }

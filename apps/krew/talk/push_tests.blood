@@ -161,7 +161,7 @@ test "a voice gets the bitrate of its channel, and a private call the usual one"
         a.call = Call { state: .Asking, channel, session: "s" }
         a.call_news(.CallAt { guild: 0, channel, endpoint: "here", token: "t" })
         let lines = push_lines(a, "call")
-        assert lines.len() == 1 && lines[0].contains("\"rate\":$rate}")
+        assert lines.len() == 1 && lines[0].contains("\"rate\":$rate,")
     }
 }
 

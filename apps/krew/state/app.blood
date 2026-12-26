@@ -827,6 +827,8 @@ pub struct App {
     pub claims: Vec<Claim> = []
     /// Who in the call is heard over Overlan, and whether that is there, once the helper said so.
     pub nears: Vec<Near> = []
+    /// How many calls were begun since the start.
+    pub calls_begun: u64 = 0
     pub overlan: Option<bool> = .None
     /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
     pub trues: Vec<(str, u32)> = []
