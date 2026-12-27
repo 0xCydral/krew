@@ -127,9 +127,10 @@ struct DesktopWish {
 
 // Opens the desktop's sound for `wish`, or moves a running one to it. Only a live share's source and
 // output are taken; everything else the computer plays is left out. Reads `frames` stereo frames;
-// what is missing is silence.
+// what is missing is silence. `voices` is what the call played meanwhile, as many frames: a program that
+// plays them again is left out (once.hpp).
 bool open_desktop(const DesktopWish& wish);
-void read_desktop(float* stereo, int frames);
+void read_desktop(float* stereo, int frames, const std::vector<float>& voices);
 // How long what read_desktop() gave last had waited.
 int64_t desktop_waits_us();
 void close_desktop();

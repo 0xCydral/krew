@@ -1513,6 +1513,140 @@ def sound_choices():
     finally:
         d.close()
 
+def game_sound(path, seconds, amp=0.25):
+    """What is like no other moment of itself, as a game: noise whose colour and loudness change. Stereo floats."""
+    import random
+    r, y, out = random.Random(7), 0.0, array.array("f")
+    for i in range(int(seconds * 48000)):
+        y += (0.15 + 0.1 * math.sin(i * .0002)) * (r.gauss(0, 1) - y)
+        v = max(-1, min(1, amp * y * (1 + 0.5 * math.sin(i * .00013)))); out.append(v); out.append(v)
+    out.tofile(open(path, "wb"))
+
+def loud_of(pcm): return math.sqrt(sum(x * x for x in pcm) / max(1, len(pcm)))
+
+def said_in_log(name, words):
+    with open(os.path.join(FOLDER, name + ".log"), errors="replace") as f: return [l.strip() for l in f if words in l]
+
+def end_players(*all):
+    if WINDOWS: return stop_tones(list(all))
+    for p in all:
+        if os.getpgid(p.pid) == p.pid: os.killpg(p.pid, 15)      # a shell with others in it
+        else: p.terminate()
+        p.wait()
+
+def once_heard(a, b, c, mics, tone_on, again_on, game_on):
+    """What a share does with a program that plays again what goes to another output: `a` shares, `b` watches, `c` speaks in the call.
+    The three start a player: a tone on the output of the call, what `a` plays again on this or the other one, and a game on the one or the other."""
+    def pure(seconds): got = sounding(b, seconds); return tone(got, 700)[0]
+    t = tone_on(700)
+    hears(b, 700, seconds=1.0, pure=0.95)
+    # On the very output the call goes to nobody can play it again. Such a program, a game with its own talk, is left alone.
+    talk = again_on(False)
+    c.do("input", device=mics[0], gain=100, gate=1, noise="off", echo=False, hold=False)
+    ok(min(pure(1.5) for _ in range(6)) < 0.9, "the voices do not come through in the test itself")
+    ok(not said_in_log("u1", "again,"), "a program on the call's own output was left out")
+    end_players(talk)
+    # On another output it is one that treats the sound: heard at first, and then left out for good, while the tone goes on.
+    again = again_on(True); began = time.monotonic()
+    while not said_in_log("u1", "plays the call again,"): ok(time.monotonic() - began < 20, "nobody noticed that the call is in the share"); time.sleep(0.1)
+    print(f"note: left out after {time.monotonic() - began:.1f}s", flush=True)
+    time.sleep(1.0)
+    least = min(pure(1.5) for _ in range(6))
+    ok(least > 0.97, "the call is still heard in the share", least)
+    end_players(again, t)
+    # The same with a game and no word in the call: it is sent once.
+    c.do("input", device="quiet:", gain=100, gate=1, noise="off", echo=False, hold=False)
+    time.sleep(3)
+    g = game_on(False); time.sleep(2.5); alone = loud_of(sounding(b, 2.0))
+    twice = game_on(True); began = time.monotonic()
+    while not said_in_log("u1", "plays another one again,"): ok(time.monotonic() - began < 20, "nobody noticed that the game is in the share twice"); time.sleep(0.1)
+    print(f"note: the game is sent once after {time.monotonic() - began:.1f}s", flush=True)
+    time.sleep(1.0); now = loud_of(sounding(b, 2.0))
+    ok(alone > 1e-4 and 0.6 < now / alone < 1.4, "the game is not sent just once", alone, now)
+    # The game ends; what is left alone is heard again.
+    end_players(g)
+    began = time.monotonic()
+    while loud_of(sounding(b, 0.5)) < alone / 3: ok(time.monotonic() - began < 15, "what is left alone stays silent")
+    end_players(twice)
+
+@test
+def sound_once():
+    """Linux: a program that plays the call or a game again on another output is left out of a share, and no other is."""
+    from desk import Desk
+    mics = speech()
+    if not mics: return print("no speech on this computer to try with")
+    d = Desk(sinks=("speakers", "cable"))
+    try:
+        d.ctl("set-default-sink", "speakers")
+        s = server(); s.groups["900"] = 899
+        a, b, c = person("1", desk=dict_env(d, KREW_AV_TEST_ALSO="cable", KREW_AV_TEST_OURS="speakers")), person("2"), person("3")
+        join(a, s, id="v"); join(c, s, id="v")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899"); join(b, s, room="900", kind="stream", group="899")
+        a.do("screen", id="mine", on=True, w=320, h=180, fps=5, sound=True)
+        ok(a.wait(on="sharing")["is"]); b.wait(on="video", user="1", timeout=6)
+        game = FOLDER + "/game.f32"; game_sound(game, 45)
+        flat = ["--format=float32le", "--rate=48000", "--latency-msec=30"]
+        def play(sink, path, channels=1): return d.run("pacat", "-d", sink, *flat, f"--channels={channels}", path)
+        def tone_on(hz):
+            path = FOLDER + "/tone.f32"; array.array("f", [0.1 * math.sin(2 * math.pi * hz * i / 48000) for i in range(48000 * 90)]).tofile(open(path, "wb")); return play("speakers", path)
+        def again_on(other): return d.run("sh", "-c", f"tail -c 38400 -f '{a.sound}' | pacat -d {'cable' if other else 'speakers'} {' '.join(flat)} --channels=2", start_new_session=True)
+        # The second one starts later in the file by as much as it starts later itself, but for 60 ms.
+        began = [0]
+        def game_on(other):
+            if not other: began[0] = time.monotonic(); return play("speakers", game, 2)
+            cut = FOLDER + "/later.f32"; at = max(0, int((time.monotonic() + 0.1 - began[0] - 0.3) * 48000)) * 8
+            open(cut, "wb").write(open(game, "rb").read()[at:]); return play("cable", cut, 2)
+        once_heard(a, b, c, mics, tone_on, again_on, game_on)
+        for x in (a, b, c): x.close()
+    finally: d.close()
+
+def dict_env(d, **more):
+    """The desk with a little more in its surroundings."""
+    import types
+    return types.SimpleNamespace(env=dict(d.env, **more))
+
+def sound_once_windows():
+    """Windows: a program that plays the call or a game again on another output is left out of a share, and no other is."""
+    HEARD, OTHER = OUTPUTS
+    mics = speech()
+    if not mics: return print("no speech on this computer to try with")
+    probe = Helper(BINARY, FOLDER)
+    try: probe.do("devices"); devices = probe.wait(on="devices")
+    finally: probe.close()
+    ids = [next((d["id"] for d in devices["outputs"] if n.lower() in d["name"].lower()), None) for n in OUTPUTS]
+    ok(all(ids) and ids[0] != ids[1], "KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT do not name two outputs")
+    from window import TestWindow
+    win = TestWindow(title="krew-av once", x=80, y=80); src = os.path.join(FOLDER, "sound_source.txt")
+    with open(src, "w") as f: f.write("m:\n")
+    s = server(); s.groups["900"] = 899
+    a = b = c = None; players = []
+    try:
+        a = person("1", env={"KREW_AV_TEST_WINDOW": f"{win.hwnd}", "KREW_AV_TEST_SOUND": ids[0], "KREW_AV_TEST_ALSO": ids[1], "KREW_AV_TEST_SOUND_SOURCE": src}, decoy=True)
+        b, c = person("2"), person("3")
+        join(a, s, id="v"); join(c, s, id="v")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899"); join(b, s, room="900", kind="stream", group="899")
+        a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=5, sound=True)
+        ok(a.wait(on="sharing", what="screen", id="mine", timeout=6)["is"]); b.wait(on="video", user="1", timeout=6)
+        live = FOLDER + "/game.f32"; whole = FOLDER + "/whole.f32"; game_sound(whole, 45, amp=2.0); open(live, "wb").close()
+        # What the players may do is little (tone.py), so the voices use all of it and the tone beside them a tenth.
+        said = array.array("f"); said.frombytes(open(mics[0][5:], "rb").read()); loudest = f"{max(map(abs, said)):.4f}"
+        def put(p): players.append(p[0]); return p[0]
+        def again_on(other): return put(tone_player(OTHER if other else HEARD, 0, "--follow", a.sound, "--loudest", loudest, "--late", "0.1"))
+        def game_on(other):
+            # Both follow a file that grows as time goes by, the second a little behind.
+            if not other:
+                def grow():
+                    pcm, began, at = open(whole, "rb").read(), time.monotonic(), 0
+                    with open(live, "ab", buffering=0) as f:
+                        while at < len(pcm): to = min(len(pcm), int((time.monotonic() - began) * 48000) * 8); f.write(pcm[at:to]); at = to; time.sleep(0.01)
+                threading.Thread(target=grow, daemon=True).start()
+            return put(tone_player(OTHER if other else HEARD, 0, "--follow", live, "--late", "0.2" if other else "0.05"))
+        once_heard(a, b, c, mics, lambda hz: put(tone_player(HEARD, hz, "--amp", "0.001")), again_on, game_on)
+    finally:
+        stop_tones(players)
+        for h in (a, b, c): close_helper(h)
+        s.close(); win.close()
+
 @test
 def screen_refused():
     from desk import Desk
@@ -2577,13 +2711,14 @@ def main():
         tests["window_auto"] = window_auto
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
+        tests["sound_once"] = sound_once_windows
         tests["stream_sound_whole"] = stream_sound_whole
         tests["stream_sound_large"] = stream_sound_large
         tests["stream_sound_clocks"] = stream_sound_clocks
         import socket
         tests["direct_unasked"] = direct_unasked
         if QEMU not in socket.gethostbyname_ex(socket.gethostname())[2]: skip["direct_unasked"] = "only in the Windows made for tests: elsewhere it would send into a real network"
-        if not all(OUTPUTS): skip["stream_sound_clocks"] = skip["stream_sound_large"] = skip["stream_sound_whole"] = skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
+        if not all(OUTPUTS): skip["sound_once"] = skip["stream_sound_clocks"] = skip["stream_sound_large"] = skip["stream_sound_whole"] = skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
     if not shutil.which("c++"): skip["line_control"] = skip["voice_buffer"] = skip["direct_sound_line"] = "no c++ here; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
@@ -2604,7 +2739,7 @@ def main():
     room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
     heavy_room = threading.Semaphore(1) if WINDOWS else None
     heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share",
-             "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "stream_sound", "stream_sound_whole", "stream_sound_large", "stream_sound_clocks"}
+             "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "sound_once", "stream_sound", "stream_sound_whole", "stream_sound_large", "stream_sound_clocks"}
     def go(name):
         if name in skip:
             print(f"skip {name} ({skip[name]})", flush=True)

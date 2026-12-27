@@ -88,7 +88,7 @@ std::atomic<int> loss{5}, rate{64000};
 std::atomic<bool> even{false};
 std::atomic<int64_t> latency{60000};
 std::atomic<bool> rendering{false};
-int64_t frames_played = 0;  // the thread of the speakers alone
+std::atomic<int64_t> frames_played{0};  // counted by the thread of the speakers alone
 
 // What we said ourselves, for whoever looks for it in a stream.
 std::mutex said_m;

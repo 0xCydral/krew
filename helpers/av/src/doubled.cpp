@@ -49,7 +49,7 @@ struct Doubled::Fft {
     }
 };
 
-Doubled::Doubled() : fft_(std::make_unique<Fft>()), call_(kSize), stream_(kSize) {}
+Doubled::Doubled() : call_(kSize), stream_(kSize) {}
 Doubled::~Doubled() = default;
 
 void Doubled::hear(const float* call, const float* stream, int frames)
@@ -96,8 +96,11 @@ bool Doubled::look(const Sounds& s)
         return parts;
     };
     constexpr int kMost = kSize - kPart;  // the longest delay, 1.73 s
-    if (loud(s.stream.data() + kMost, kPart) < 30 || loud(s.call.data(), kSize) < 40) return false;
+    heard_ = loud(s.stream.data() + kMost, kPart) >= 30;
+    judged_ = heard_ && loud(s.call.data(), kSize) >= 40;
+    if (!judged_) return false;
 
+    if (!fft_) fft_ = std::make_unique<Fft>();  // many never get this far
     auto& f = *fft_;
     for (int i = 0; i < kSize; ++i) {
         f.a[i] = s.call[size_t(i)];

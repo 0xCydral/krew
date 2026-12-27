@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -10,6 +11,7 @@
 #include <strings.h>
 #include <unistd.h>
 
+#include "once.hpp"
 #include "sound.hpp"
 
 // All of this runs under the main loop's lock. Functions called from outside are already one at a
@@ -169,6 +171,7 @@ struct Tap {
     pa_stream* stream;
     uint32_t sink;
     std::vector<float> pcm;
+    std::shared_ptr<Repeats> repeats = std::make_shared<Repeats>();
 };
 std::map<uint32_t, Tap> taps;
 std::set<uint32_t> heard_sinks;                // the sink indices the person listens with
@@ -226,6 +229,10 @@ void heard_from_names()
         // A test hears only the sink it names, or (with none named) the output it chose, never the desk.
         const char* only = getenv("KREW_AV_TEST_SINK");
         if (only && *only) heard_sinks.insert(uint32_t(atoi(only)));
+        else if (const char* also = getenv("KREW_AV_TEST_ALSO"); also && *also) {
+            add(also);
+            add(default_sink.c_str());
+        }
         else if (!chosen_output.empty()) add(chosen_output.c_str());
         else add(default_sink.c_str());
         return;
@@ -234,6 +241,15 @@ void heard_from_names()
     add(chosen_output.c_str());
     if (out && PA_STREAM_IS_GOOD(pa_stream_get_state(out)) && pa_stream_get_state(out) == PA_STREAM_READY)
         add(pa_stream_get_device_name(out));
+}
+
+// The sink the call is played on.
+uint32_t our_sink()
+{
+    if (out && pa_stream_get_state(out) == PA_STREAM_READY) return pa_stream_get_device_index(out);
+    const char* ours = testing() ? getenv("KREW_AV_TEST_OURS") : nullptr;  // a test plays into a file
+    auto it = sink_names.find(ours && *ours ? ours : chosen_output.empty() ? default_sink : chosen_output);
+    return it == sink_names.end() ? PA_INVALID_INDEX : it->second;
 }
 
 void on_player(pa_context* c, const pa_sink_input_info* i, int, void*)
@@ -260,7 +276,7 @@ void on_player(pa_context* c, const pa_sink_input_info* i, int, void*)
         return;
     }
     say("desktop sound: listening to player %u", i->index);
-    taps[i->index] = {s, i->sink, {}};
+    taps[i->index] = Tap{.stream = s, .sink = i->sink};
 }
 
 void refresh_sinks(pa_context* c);
@@ -440,7 +456,7 @@ bool open_desktop(const DesktopWish&)
     return true;
 }
 
-void read_desktop(float* pcm, int frames)
+void read_desktop(float* pcm, int frames, const std::vector<float>& voices)
 {
     std::fill(pcm, pcm + 2 * frames, 0.0f);
     Lock lock;
@@ -456,12 +472,18 @@ void read_desktop(float* pcm, int frames)
         else if (now_ms() - refreshed_at >= 500) refresh_sinks(context);
     }
     size_t waited = 0;
+    std::vector<Part> parts;
     for (auto& [index, tap] : taps) {
         waited = std::max(waited, tap.pcm.size() / 2);
         size_t n = std::min(tap.pcm.size(), size_t(frames) * 2);
-        for (size_t i = 0; i < n; ++i) pcm[i] += tap.pcm[i];
+        std::vector<float> turn(size_t(frames) * 2);
+        std::copy(tap.pcm.begin(), tap.pcm.begin() + long(n), turn.begin());
         tap.pcm.erase(tap.pcm.begin(), tap.pcm.begin() + long(n));
+        parts.push_back({tap.repeats.get(), {std::to_string(tap.sink)}, std::move(turn)});
     }
+    each_once(parts, voices, {std::to_string(our_sink())});
+    for (auto& p : parts)
+        for (size_t i = 0; i < p.pcm.size(); ++i) pcm[i] += p.pcm[i];
     for (int i = 0; i < 2 * frames; ++i) pcm[i] = std::clamp(pcm[i], -1.0f, 1.0f);
     desktop_waited = int64_t(waited) * 1000000 / kRate;
 }

@@ -20,6 +20,9 @@ class Doubled {
     bool due() const { return fresh_ >= kStep; }
     double delay_ms() const { return double(lag_) * 1000 / kSlow; }
     double strength() const { return strength_; }  // of the last look: how far the best place stands out
+    bool heard() const { return heard_; }          // in the last look the stream was not silent
+    bool judged() const { return judged_; }        // and neither was the call, so that it says something
+    void forget() { places_.clear(); }             // what was found so far
     // Both sounds of the last seconds, taken out so that the look is not done on the thread of the speakers.
     struct Sounds {
         std::vector<float> call, stream;
@@ -41,6 +44,7 @@ class Doubled {
     int fresh_ = 0;
     double low_call_[2] = {}, low_stream_[2] = {};
     int phase_ = 0;
+    bool heard_ = false, judged_ = false;
     float sum_call_ = 0, sum_stream_ = 0;
     int lag_ = 0;
     double strength_ = 0;

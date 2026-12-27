@@ -86,6 +86,12 @@ struct CallSound {
     }
 } g_call_sound;
 
+// The voices of the others alone, for a share of ours: whoever plays them again is left out of it. The thread of the speakers
+// puts in and that of the share takes out, each for some microseconds.
+std::atomic<bool> g_voices_wanted{false};
+std::mutex g_voices_m;
+CallSound g_voices;
+
 // The voices of one call, as one thing to be heard.
 class Voices : public Source {
   public:
@@ -124,6 +130,10 @@ class Voices : public Source {
             v->mix(one_.data(), frames, 1, &it->second.sum, sound::evens());
             float gain = deaf ? 0 : sound::volume(user, stream_);
             for (size_t i = 0; i < all_.size(); ++i) out[i] += one_[i] * gain, all_[i] += one_[i];
+        }
+        if (g_voices_wanted) {
+            std::lock_guard voices(g_voices_m);
+            g_voices.add(sound::played(), all_.data(), frames);
         }
         sound::said(one_, frames);  // the others hear us too
         for (size_t i = 0; i < all_.size(); ++i) all_[i] += one_[i];
@@ -1851,9 +1861,20 @@ void Call::start_desktop_sound(const std::string& source)
         const int64_t step = 20000 + (wrong ? std::clamp(atoi(wrong), -5000, 5000) / 50 : 0);
         int empty = 1000;
         int64_t next = now_us();
+        // Where we are in what the call plays: a little behind, as it comes by another clock and in pieces.
+        int64_t heard = -1;
+        std::vector<float> voices(2 * kFrame);
+        g_voices_wanted = true;
         while (!sound_stop_) {
             float pcm[2 * kFrame];
-            pulse::read_desktop(pcm, kFrame);
+            int64_t upto = sound::played() - kFrame;
+            if (heard < 0 || heard > upto || heard < upto - 3 * kFrame) heard = upto - kFrame;
+            {
+                std::lock_guard lock(g_voices_m);
+                g_voices.get(std::max<int64_t>(heard, 0), voices.data(), kFrame);
+            }
+            heard += kFrame;
+            pulse::read_desktop(pcm, kFrame, voices);
             float peak = 0;
             for (float v : pcm) peak = std::max(peak, std::abs(v));
             empty = peak > 0.00003f ? 0 : empty + 1;
@@ -1876,6 +1897,7 @@ void Call::start_desktop_sound(const std::string& source)
         }
         opus_encoder_destroy(enc);
         if (fine) opus_encoder_destroy(fine);
+        g_voices_wanted = false;
         pulse::close_desktop();
     });
 }

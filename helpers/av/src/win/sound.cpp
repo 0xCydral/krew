@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "../once.hpp"
 #include "../slew.hpp"
 #include "../sound.hpp"
 #include "win.hpp"
@@ -656,6 +657,7 @@ struct Player {
     bool active = false;  // playing now on an output the person listens with
     bool heard = false;   // has a session on an output the person listens with
     bool other = false;   // has a session on an output they do not listen with
+    std::vector<std::string> outputs;  // it plays on now, of those the person listens with
 };
 
 struct Choice {
@@ -913,6 +915,8 @@ struct Client {
     size_t least = SIZE_MAX;  // frames that waited after the mixer took its own, at the fewest, in this second
     int looks = 0;
     float gain = 0;       // the mixer's alone: its fade in or out
+    Repeats repeats;      // the mixer's alone
+    std::vector<std::string> outputs;  // on which it plays now; under q_mutex
 };
 
 struct Desktop {
@@ -927,6 +931,7 @@ struct Desktop {
     std::atomic<bool> failed{false};
     std::mutex list_mutex;
     std::vector<std::shared_ptr<Client>> clients;  // those the mixer takes from
+    std::vector<std::string> ours;                 // the outputs we play on; under list_mutex
     std::thread thread;
 };
 
@@ -1407,8 +1412,9 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
             }
         };
         if (testing()) {
-            const char* only = getenv("KREW_AV_TEST_SOUND");
-            if (only && *only) named(only);
+            // A second one only for the test of programs that play again what goes to the first.
+            for (const char* name : {"KREW_AV_TEST_SOUND", "KREW_AV_TEST_ALSO"})
+                if (const char* only = getenv(name); only && *only) named(only);
             return out;
         }
         for (ERole role : {eConsole, eMultimedia, eCommunications}) {
@@ -1484,6 +1490,7 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
                 if (heard) {
                     pl.heard = true;
                     pl.active = pl.active || active;
+                    if (active) pl.outputs.push_back(ep.id);
                 }
                 else pl.other = true;
             }
@@ -1541,6 +1548,20 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
             }
             workers.push_back(std::move(w));
         }
+        for (auto& w : workers) {
+            std::vector<std::string> on;
+            auto tree = subtree(snap.rows, w.root);
+            for (auto& p : players)
+                if (std::find(tree.begin(), tree.end(), p.pid) != tree.end()) on.insert(on.end(), p.outputs.begin(), p.outputs.end());
+            std::lock_guard lock(w.client->q_mutex);
+            w.client->outputs = std::move(on);
+        }
+        std::vector<std::string> ours;
+        if (auto it = found.find(self); it != found.end()) ours = it->second.outputs;
+        // A test plays nothing itself: it counts as playing on the first output it names.
+        if (const char* only = testing() ? getenv("KREW_AV_TEST_SOUND") : nullptr; only && *only) ours = {only};
+        std::lock_guard lock(d->list_mutex);
+        d->ours = std::move(ours);
         return true;
     };
     DesktopWish wish;
@@ -1887,7 +1908,7 @@ bool open_desktop(const DesktopWish& wish)
     return true;
 }
 
-void read_desktop(float* pcm, int frames)
+void read_desktop(float* pcm, int frames, const std::vector<float>& voices)
 {
     std::fill(pcm, pcm + 2 * frames, 0.0f);
     std::shared_ptr<Desktop> d;
@@ -1897,10 +1918,13 @@ void read_desktop(float* pcm, int frames)
     }
     if (!d) return;
     std::vector<std::shared_ptr<Client>> clients;
+    std::vector<std::string> ours;
     {
         std::lock_guard lock(d->list_mutex);
         clients = d->clients;
+        ours = d->ours;
     }
+    std::vector<Part> parts;
     // Each program gives what it has of the next 20 ms; what it is missing is silence. A program that
     // comes fades in and one that goes fades out over 5 ms, so neither makes a click.
     const float step = 1.0f / float(kRate / 200);
@@ -1919,6 +1943,8 @@ void read_desktop(float* pcm, int frames)
             c->gain = 0;
         }
         waited = std::max(waited, c->pcm.size() / 2);
+        parts.push_back({&c->repeats, c->outputs, std::vector<float>(size_t(frames) * 2)});
+        auto& to = parts.back().pcm;
         size_t have = std::min(c->pcm.size(), size_t(frames) * 2);
         size_t n = have / 2;
         const float* src = c->pcm.data();
@@ -1928,27 +1954,27 @@ void read_desktop(float* pcm, int frames)
             for (int i = 0; i < frames && g > 0.0f; ++i) {
                 g = std::max(0.0f, g - step);
                 if (size_t(i) < n) {
-                    pcm[size_t(i) * 2] += src[size_t(i) * 2] * g;
-                    pcm[size_t(i) * 2 + 1] += src[size_t(i) * 2 + 1] * g;
+                    to[size_t(i) * 2] += src[size_t(i) * 2] * g;
+                    to[size_t(i) * 2 + 1] += src[size_t(i) * 2 + 1] * g;
                 }
             }
             g = std::max(0.0f, was - step * float(frames));
         }
         else if (g >= 1.0f) {
-            for (size_t i = 0; i < have; ++i) pcm[i] += src[i];
+            for (size_t i = 0; i < have; ++i) to[i] += src[i];
         }
         else {
             size_t i = 0;
             for (; i < size_t(frames) && g < 1.0f; ++i) {
                 g = std::min(1.0f, g + step);
                 if (i < n) {
-                    pcm[i * 2] += src[i * 2] * g;
-                    pcm[i * 2 + 1] += src[i * 2 + 1] * g;
+                    to[i * 2] += src[i * 2] * g;
+                    to[i * 2 + 1] += src[i * 2 + 1] * g;
                 }
             }
             for (; i < n; ++i) {
-                pcm[i * 2] += src[i * 2];
-                pcm[i * 2 + 1] += src[i * 2 + 1];
+                to[i * 2] += src[i * 2];
+                to[i * 2 + 1] += src[i * 2 + 1];
             }
             if (g < 1.0f) g = std::min(1.0f, g + step * float(frames - int(i)));
         }
@@ -1974,6 +2000,9 @@ void read_desktop(float* pcm, int frames)
             c->gain = 0;
         }
     }
+    each_once(parts, voices, ours);
+    for (auto& p : parts)
+        for (size_t i = 0; i < p.pcm.size(); ++i) pcm[i] += p.pcm[i];
     for (int i = 0; i < 2 * frames; ++i) pcm[i] = std::clamp(pcm[i], -1.0f, 1.0f);
     desktop_waited = int64_t(waited) * 1000000 / kRate;
     if (!over.empty()) {

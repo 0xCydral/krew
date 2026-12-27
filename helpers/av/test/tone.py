@@ -65,6 +65,33 @@ def pick(want):
         return d
     return None
 
+def follow(a, dev, stop):
+    """Plays again what another program plays, as an equaliser or a mixer does."""
+    hw, fmt = ctypes.c_void_p(), WAVEFORMATEX(1, 2, RATE, RATE * 4, 4, 16, 0)
+    r = winmm.waveOutOpen(ctypes.byref(hw), dev["index"], ctypes.byref(fmt), 0, 0, 0)
+    if r != 0: sys.exit(f"waveOutOpen failed ({r}) on {dev['name']!r}")
+    n, size = 960, ctypes.sizeof(WAVEHDR)
+    held = []
+    for _ in range(6):
+        raw = ctypes.create_string_buffer(n * 4)
+        h = WAVEHDR(ctypes.cast(raw, ctypes.c_void_p), n * 4, 0, 0, 0, 0, None, 0)
+        winmm.waveOutPrepareHeader(hw, ctypes.byref(h), size); h.dwFlags |= WHDR_DONE; held.append((raw, h))
+    with open(a.follow, "rb") as f:
+        f.seek(0, 2); f.seek(max(0, f.tell() // 8 * 8 - int(a.late * RATE) * 8))
+        print(json.dumps({"pid": os.getpid(), "device": dev["name"]}), flush=True)
+        at = 0
+        while not stop.is_set():
+            raw, h = held[at]
+            if not h.dwFlags & WHDR_DONE: stop.wait(0.003); continue
+            b = f.read(n * 8); b = b[:len(b) // 8 * 8]
+            if not b: stop.wait(0.003); continue
+            pcm = array.array("f"); pcm.frombytes(b)
+            out = array.array("h", [int(max(-1, min(1, x / a.loudest)) * a.amp * 32767) for x in pcm]).tobytes()
+            ctypes.memmove(raw, out.ljust(n * 4, b"\0"), n * 4)
+            h.dwFlags &= ~WHDR_DONE; winmm.waveOutWrite(hw, ctypes.byref(h), size); at = (at + 1) % len(held)
+    winmm.waveOutReset(hw); time.sleep(0.05); winmm.waveOutClose(hw)
+    return 0
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("device", nargs="?")
@@ -74,13 +101,16 @@ def main():
     ap.add_argument("--seconds", type=float, default=0)
     ap.add_argument("--spawn", action="append", default=[], help="DEVICE,HZ[,SECONDS]: a child of this program")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--follow", help="instead of a tone: this file of stereo floats, and what is written to it, its loudest at --amp")
+    ap.add_argument("--loudest", type=float, default=1, help="how loud the loudest in that file is")
+    ap.add_argument("--late", type=float, default=0, help="so many seconds later")
     a = ap.parse_args()
     if a.list:
         print(json.dumps([d["name"] for d in names() if any(x.lower() in d["name"].lower() for x in ALLOWED)]), flush=True)
         return 0
     if not (0 < a.amp <= MAX_AMP):
         sys.exit("the amplitude must be above 0 and at most 0.01")
-    if not a.device or not a.hz:
+    if not a.device or not (a.hz or a.follow):
         sys.exit("usage: tone.py DEVICE HZ [--amp A] [--window] [--seconds N]")
     dev = pick(a.device)
     if not dev:
@@ -103,6 +133,7 @@ def main():
         window = TestWindow(title="krew-av tone")
         hwnd = window.hwnd
 
+    if a.follow: return follow(a, dev, stop)
     period = RATE // math.gcd(RATE, int(round(a.hz)))
     frames = period * max(1, 4800 // period)  # whole cycles, about 100 ms, so looping is seamless
     top = int(round(a.amp * 32767))
