@@ -67,6 +67,8 @@ pub struct Share {
     pub up: bool = false
     /// The helper has begun with it. What it said before that was about the one before, which has the same name.
     pub begun: bool = false
+    /// Who watches it, as Discord told last (`seers.blood`).
+    pub viewers: Vec<u64> = []
 }
 
 /// What is done to the user's voice before others hear it.
@@ -652,9 +654,15 @@ pub fn App.call_news(mut a: App, e: Event) {
             a.ring_cards()
             if !a.focused && a.telling() is .System { let (title, body) = a.told_plainly(a.store.title(channel), a.t("is calling")); a.wish(.Notify { title, body, channel }) }
         }
-        .Stream { key, server, channel, .. } => {
-            for i in 0..a.shares.len() { if a.shares[i].key == key { a.shares[i].server = server; a.shares[i].channel = channel } }
-            a.connect_share(key)
+        .Stream { key, server, channel, viewers } => {
+            let made = false
+            for i in 0..a.shares.len() {
+                if a.shares[i].key != key { continue }
+                a.shares[i].viewers = viewers.clone()
+                // The server is named once, when the stream is made. What comes later, when somebody begins to watch, is without it.
+                if server != 0 { a.shares[i].server = server; a.shares[i].channel = channel; made = true }
+            }
+            if made { a.connect_share(key) }
         }
         .StreamAt { key, endpoint, token } => {
             for i in 0..a.shares.len() { if a.shares[i].key == key { a.shares[i].endpoint = endpoint.clone(); a.shares[i].token = token.clone() } }

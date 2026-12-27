@@ -61,6 +61,15 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
         "near" => { if !a.demo { return false }; let all = [Near { member: 7, name: "over there", user: u, ms: 24, loss: 0 } for u in a.callers(a.call.channel) if u != a.store.me.id]; a.nears_told("voice", true, all) }
         // Only the first of them is reached, the others by way of Discord.
         "half" => { if !a.demo { return false }; let all: Vec<Near> = []; for u in a.callers(a.call.channel) { if u != a.store.me.id && all.len() == 0 { all.push(Near { member: 7, name: "over there", user: u, ms: 24, loss: 0 }) } }; a.nears_told("voice", true, all) }
+        // Everybody in the call watches every screen that is open here, or only so many of them.
+        "seen" => {
+            if !a.demo { return false }
+            let most = if w.len() > 1 { num_in(w[1]) } else { 1000 }
+            let all: Vec<u64> = []
+            for u in a.callers(a.call.channel) { if all.len() < most { all.push(u) } }
+            for k in a.shares.clone() { a.call_news(.Stream { key: k.key.clone(), server: 0, channel: 0, viewers: all.clone() }) }
+            true
+        }
         "apart" => a.demo && a.nears_told("voice", false, [])
         "sounds" => { a.open_shelf(.Sounds { channel: a.open }); true }
         // In the made-up account, somebody in the call plays a sound of the soundboard.

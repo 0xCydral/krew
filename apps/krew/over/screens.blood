@@ -44,6 +44,8 @@ pub struct Showing {
     /// What the others see now, and what is on its way to them.
     pub live: Option<Sight> = .None
     pub next: Option<Sight> = .None
+    /// What they saw before a change of which the helper has said nothing yet.
+    pub was: Option<Sight> = .None
     /// How fine and how smooth the helper was told to show it.
     pub fine: u64 = 0
     pub smooth: u64 = 0
@@ -102,11 +104,11 @@ priv fn App.ask_sights(mut a: App) {
 priv fn App.shut_screens(mut a: App) {
     if !a.show.asks { a.av("screens", "\"on\":false") }
     if a.show.going != 0 && a.show.live is .None { a.drop_share(a.store.me.id, true) }
-    a.show = Showing { live: a.show.live.clone(), fine: a.show.fine, smooth: a.show.smooth }
+    a.show = Showing { live: a.show.live.clone(), was: a.show.was.clone(), fine: a.show.fine, smooth: a.show.smooth }
 }
 
 /// The call is over, or what was shown.
-pub fn App.show_over(mut a: App) { a.show.live = .None; a.show.next = .None }
+pub fn App.show_over(mut a: App) { a.show.live = .None; a.show.was = .None; a.show.next = .None }
 
 pub fn App.show_do(mut a: App, what: ShowDo) {
     a.show.locked = ""
@@ -163,6 +165,7 @@ pub fn App.send_sight(mut a: App) {
 
 priv fn App.shown_now(mut a: App) {
     a.show.live = a.show.next.clone()
+    a.show.was = .None
     a.show.next = .None
     a.show.going = 0
     if a.over is .Screens { a.over = .None }
@@ -177,8 +180,24 @@ priv fn App.show_refused(mut a: App, why: str) {
     a.show.wrong = why.clone()
 }
 
+/// The change did not work, and what was shown before is still seen by everybody: that has to be said, also when it comes late.
+priv fn App.show_stays(mut a: App, why: str) {
+    if a.show.was is .Some(_) { a.show.live = a.show.was.clone() }
+    let waits = a.show.going != 0 && a.over is .Screens
+    a.show.going = 0
+    a.show.next = .None
+    a.show.was = .None
+    let line = if a.show.live is .Some(k) { a.tv("The others still see {name}. {why}", [("name", k.called(a.lang)), ("why", a.heard(why))]) } else { why.clone() }
+    if !waits { a.fail(line); return }
+    a.show.wrong = line
+    let seen = if a.show.live is .Some(k) { k.id.clone() } else { "" }
+    if a.sight(seen) is .Some(_) { a.show.chosen = seen }
+}
+
 /// What the helper says about the user's own screen. True when that was the answer to going live.
 pub fn App.show_said(mut a: App, is: bool, why: str) -> bool {
+    if is && why != "" { a.show_stays(why); return true }
+    if is { a.show.was = .None }
     if a.show.going == 0 { if !is { a.show_over() }; return false }
     if is { a.shown_now() } else { a.show_refused(if why != "" { why.clone() } else { a.t("It could not be shown") }) }
     true
@@ -224,7 +243,7 @@ pub fn App.show_turn(mut a: App) {
     // The server may lose its boosts, and the account what it paid for, while something is shown.
     if a.show.live is .Some(_) && a.show.going == 0 && a.reach().most(a.show.fine) < a.show.smooth { a.send_sight() }
     if !(a.over is .Screens) { return }
-    if a.show.going != 0 && a.show.live is .Some(_) { if a.now - a.show.going > CHANGE_WAIT { a.shown_now() } }
+    if a.show.going != 0 && a.show.live is .Some(_) { if a.now - a.show.going > CHANGE_WAIT { let was = a.show.live.clone(); a.shown_now(); a.show.was = was } }
     else if a.show.going != 0 && a.now - a.show.going > GO_WAIT { a.show_refused(a.t("Discord did not answer. Try again in a moment.")) }
     if a.now - a.show.told > REMIND { a.ask_sights() }
 }

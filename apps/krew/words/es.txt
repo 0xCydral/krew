@@ -5081,3 +5081,15 @@ Nothing was chosen.
 
 That window is not there any more.
     Esa ventana ya no está.
+
+Nobody is watching yet
+    Aún no hay nadie mirando
+
+{n} person watching
+    {n} persona mirando
+
+{n} people watching
+    {n} personas mirando
+
+The others still see {name}. {why}
+    Los demás siguen viendo {name}. {why}

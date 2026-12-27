@@ -459,12 +459,14 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, up:
     let sign = if screen { Option<Icon>.None } else { a.hushed_by(t.user, here) }
     let signs: f32 = if sign is .Some(_) { size + 9.0 } else { 0.0 }
     let left: f32 = if large { 16.0 } else { 10.0 }
-    let text = a.called(mut v, t, size, ui.FACE_SEMIBOLD, t.w - left * 2.0 - signs)
+    let taken = if screen && here { seers_room(mut v, a, t.user, t.w, t.h) } else { 0.0 }
+    let text = a.called(mut v, t, size, ui.FACE_SEMIBOLD, t.w - left * 2.0 - signs - taken)
     // Over what moves nobody knows how bright it is.
     if shown { plate(mut v, 0.0, t.h - foot, left * 2.0 + signs + width_of(mut v, text, size, ui.FACE_SEMIBOLD), foot, 0.0, fade(hue(0x080606), 0.93)) }
     if sign is .Some(k) { icon(mut v, "m", 0, k, left, t.h - foot * 0.5 - size * 0.5 - 1.0, size + 2.0, ink) }
     tell_line(mut v, a, text, left + signs, t.h - foot, t.w - left - signs, foot, Pen { size, face: ui.FACE_SEMIBOLD, color: ink })
     if a.heard_of(t.user) is .Some(h) { sound_plate(mut v, a, s, h, left, 8.0) }
+    if screen && here { draw_seers(mut v, a, s, t.user, t.w, t.h, t.h - std.f32.floor((foot + SEERS_H) * 0.5)) }
     if !up && me { say(mut v, a.t("Joining…"), 0.0, 10.0, t.w - 12.0, 20.0, Pen { size: 12.0, face: FACE_NOTE, color: fade(bone, 0.8), end: true }) }
     if shown {
         lens_note(mut v, a, t.user, screen, t.w, t.h)
@@ -517,7 +519,7 @@ priv fn draw_buttons(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     let stage = if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Stage } else { false }
     let k = a.store.voices.get_cloned(me) ?? Voice { user: me }
     let all: Vec<(Icon, bool, str, CallDo)> = [
-        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, if e.muted { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, .Mic)
+        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, if e.muted || e.deaf { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, .Mic)
         (if e.deaf { .DeafOff } else { .Ear }, e.deaf, if e.deaf { a.t("Hear  $CTRL Shift D") } else { a.t("Hear nothing  $CTRL Shift D") }, .Ears)
         (if a.call.camera { .Camera } else { .CameraOff }, false, if a.call.camera { a.t("Camera off") } else { a.t("Camera on") }, .Camera)
         (.Screen, false, if showing { a.t("Stop, or show something else") } else { a.t("Share your screen") }, .Screen)

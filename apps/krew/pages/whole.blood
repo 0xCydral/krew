@@ -117,6 +117,8 @@ priv fn App.wide_under(a: App, x: f32, y: f32) -> bool {
     let (bx, by, bw) = a.wide_bar()
     if y >= by && y < by + WIDE_BAR && x >= bx && x < bx + bw { return true }
     if y >= 14.0 && y < 54.0 && x > a.w - if a.lens.screen { 230.0 } else { 54.0 } && x < a.w { return true }
+    // Who watches, at the left.
+    if a.lens.screen && y >= 14.0 && y < 54.0 && x > 14.0 && x < 180.0 { return true }
     a.wide_all().len() > 1 && (y - a.h * 0.5).abs() < 24.0 && (x > 14.0 && x < 58.0 || x > a.w - 58.0 && x < a.w - 14.0)
 }
 
@@ -146,6 +148,7 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
         if a.prefs.told_wide { draw_pass(a, s, mut v, a.w, a.h - 24.0 - WIDE_BAR * there) }
         if there < 0.02 { return }
         let plain = ui.Style { opacity: there, ..film_button() }
+        if screen { draw_seers_wide(mut v, a, s, user, 14.0, 14.0, there) }
         tap(mut v, "back", 0, a.w - 54.0, 14.0, 40.0, 40.0, plain, .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Cross, 10.0, 10.0, 20.0, hue(BONE)) }
         if screen && user != a.store.me.id {
             loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0, there)
@@ -170,7 +173,7 @@ priv fn draw_wide_bar(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, w: f
     let e = a.prefs.ears
     let told = a.prefs.speakers
     let all: [(Icon, bool, bool, str, Msg); 5] = [
-        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, false, if e.muted { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, .InCall(.Mic))
+        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, false, if e.muted || e.deaf { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, .InCall(.Mic))
         (if e.deaf { .DeafOff } else { .Ear }, e.deaf, false, if e.deaf { a.t("Hear  $CTRL Shift D") } else { a.t("Hear nothing  $CTRL Shift D") }, .InCall(.Ears))
         (.People, false, told, if told { a.t("Hide who is speaking  S") } else { a.t("Show who is speaking  S") }, .Lens(.Speakers))
         (.Expand, false, a.whole, if a.whole { a.t("Back to the window  F") } else { a.t("The whole screen  F") }, .Lens(.Whole))

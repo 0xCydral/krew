@@ -164,7 +164,7 @@ pub fn straight_mark(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, w: f32, h:
     let .Some(d) = a.straight_from(user) else { return }
     let text = d.label(a.lang)
     let pw = width_of(mut v, text, 13.0, ui.FACE_MEDIUM) + 20.0
-    put(mut v, "way", 0, 10.0, 10.0, pw, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), 0.92)) }) { mut v => say(mut v, text, 0.0, 0.0, pw, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: hue(BONE), mid: true }) }
+    put_in(mut v, "way", 0, 10.0, 10.0, pw, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), 0.92)) }, { move _ => .Pass }) { mut v => say(mut v, text, 0.0, 0.0, pw, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: hue(BONE), mid: true }) }
     if on(mut v, "way", 0) { let way = d.way(a.lang); tip(mut v, s, way, 10.0 + width_of(mut v, way, 13.0, ui.FACE_MEDIUM) * 0.5 + 10.0, 42.0) }
 }
 

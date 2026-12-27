@@ -187,6 +187,31 @@ test "a change is taken as done after a while when the helper says nothing, and 
     assert b.over is .Screens && b.show.wrong != "" && b.shares.len() == 0
 }
 
+test "a change that fails says that the others still see what was shown before" {
+    let a = in_a_call()
+    live_again(mut a)
+    a.show_do(.Take("m:2"))
+    a.show_do(.Go)
+    assert a.heard_av(.Sharing { id: "s$SELF", what: "screen", is: true, why: "The screen could not be captured." })
+    let .Some(k) = a.show.live else { assert false; return }
+    assert k.id == "w:100" && a.show.chosen == "w:100" && a.show.going == 0 && a.shares.len() == 1
+    assert a.over is .Screens && a.show.wrong == "The others still see ${k.called()}. The screen could not be captured."
+    // It may be tried again.
+    assert a.can_go()
+    // When the word comes after the panel has gone, it is said all the same, and what is live is what it was.
+    let b = in_a_call()
+    live_again(mut b)
+    b.show_do(.Take("m:2"))
+    b.show_do(.Go)
+    b.now += 3_100
+    b.show_turn()
+    b.arrange_screens()
+    assert b.over is .None && b.toasts.len() == 0
+    assert b.heard_av(.Sharing { id: "s$SELF", what: "screen", is: true, why: "The screen could not be captured." })
+    let .Some(l) = b.show.live else { assert false; return }
+    assert l.id == "w:100" && b.toasts.len() == 1 && b.shares.len() == 1
+}
+
 test "the helper is told what the account may, and the wish stays as it was" {
     let a = in_a_call()
     a.store.nitro = 0

@@ -1,0 +1,164 @@
+/// Who watches a screen that is shown in the call. Discord tells it to who shows the screen and to who
+/// watches it, at every change, and to nobody else: of a screen that is not open here nothing is known.
+namespace krew
+
+/// How high the plate on a picture is.
+pub const SEERS_H: f32 = 24.0
+/// So many faces stand on the plate, and so many people in the list.
+const SEERS_FACES: u64 = 3
+const SEERS_ROWS: u64 = 8
+const SEERS_LINE: f32 = 32.0
+const SEERS_W: f32 = 220.0
+
+/// Those who watch this person's screen, the user last. `.None` when it is not known.
+pub fn App.seers(a: App, user: u64) -> Option<Vec<u64>> {
+    let .Some(i) = a.share_of(user) else { return .None }
+    let k = a.shares[i].clone()
+    if !k.up && k.viewers.len() == 0 { return .None }
+    let me = a.store.me.id
+    // Who left the call watches no longer, also when Discord says that a little later.
+    let there = a.callers(a.call.channel)
+    let out: Vec<u64> = []
+    for u in k.viewers { if u != user && u != me && there.contains(u) && !out.contains(u) { out.push(u) } }
+    if user != me { out.push(me) }
+    .Some(out)
+}
+
+/// A picture that is too small for the plate, or whose lower edge has a question on it.
+priv fn App.seers_fit(a: App, user: u64, w: f32, h: f32) -> bool { w >= 170.0 && h >= 100.0 && !(h < 240.0 && a.claim_of(user) is .Some(_)) }
+
+priv fn seers_wide(mut v: ui.View<Msg>, n: u64, faces: u64, high: f32) -> f32 {
+    let size: f32 = if high > 30.0 { 14.0 } else { 13.0 }
+    let k = high - 6.0
+    let row = if faces == 0 { 0.0 } else { 6.0 + k + (faces - 1).to_f32() * std.f32.floor(k * 0.7) }
+    std.f32.ceil(8.0 + size + 3.0 + 5.0 + width_of(mut v, "$n", size, ui.FACE_SEMIBOLD) + row + if faces == 0 { 8.0 } else { 4.0 })
+}
+
+priv fn faces_on(n: u64, w: f32) -> u64 { if w < 420.0 { 0 } else { std.num.min(n, SEERS_FACES) } }
+
+/// How much of the lower edge the plate takes from the name.
+pub fn seers_room(mut v: ui.View<Msg>, a: App, user: u64, w: f32, h: f32) -> f32 {
+    let .Some(all) = a.seers(user) else { return 0.0 }
+    if !a.seers_fit(user, w, h) { return 0.0 }
+    seers_wide(mut v, all.len(), faces_on(all.len(), w), SEERS_H) + 8.0
+}
+
+/// At the lower right of a picture that is `w` by `h`, with the names over it for who rests the mouse there.
+pub fn draw_seers(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, w: f32, h: f32, y: f32) {
+    let .Some(all) = a.seers(user) else { return }
+    if !a.seers_fit(user, w, h) { return }
+    let faces = faces_on(all.len(), w)
+    let pw = seers_wide(mut v, all.len(), faces, SEERS_H)
+    let x = w - 8.0 - pw
+    seers_plate(mut v, a, s, all, faces, x, y, pw, SEERS_H, 1.0)
+    if on(mut v, "seers", 0) {
+        // Over the picture are at least the bar and the head of the page.
+        let rows = seers_rows(all.len(), y - 6.0 + 60.0)
+        seers_list(mut v, a, s, all, rows, x + pw - SEERS_W, y - 6.0 - seers_high(all.len(), rows))
+    }
+}
+
+/// The same at the upper left of a picture that has the whole window.
+pub fn draw_seers_wide(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, x: f32, y: f32, there: f32) {
+    let .Some(all) = a.seers(user) else { return }
+    let faces = std.num.min(all.len(), SEERS_FACES)
+    seers_plate(mut v, a, s, all, faces, x, y, seers_wide(mut v, all.len(), faces, 40.0), 40.0, there)
+    if on(mut v, "seers", 0) { seers_list(mut v, a, s, all, seers_rows(all.len(), a.h - y - 60.0), x, y + 46.0) }
+}
+
+priv fn seers_plate(mut v: ui.View<Msg>, a: App, s: Skin, all: Vec<u64>, faces: u64, x: f32, y: f32, w: f32, h: f32, there: f32) {
+    let ink = hue(0xf7f4ee)
+    let size: f32 = if h > 30.0 { 14.0 } else { 13.0 }
+    // It hears the mouse, or the names would never show; what is done to it goes to the picture under it.
+    put_in(mut v, "seers", 0, x, y, w, h, ui.Style { radius: if h > 30.0 { 9.0 } else { 8.0 }, bg: .Some(fade(hue(0x0c090a), 0.92)), opacity: there }, { move _ => .Pass }) { mut v =>
+        glass(mut v, s, w, h, 8.0, 0.0, 0.10)
+        icon(mut v, "i", 0, .Eye, 8.0, std.f32.floor((h - size - 3.0) * 0.5), size + 3.0, ink)
+        let nw = width_of(mut v, "${all.len()}", size, ui.FACE_SEMIBOLD)
+        let left = 8.0 + size + 8.0
+        say(mut v, "${all.len()}", left, 0.0, nw + 4.0, h, Pen { size, face: ui.FACE_SEMIBOLD, color: ink })
+        let k = h - 6.0
+        for i in 0..faces { face(mut v, a, s, "f", i, a.store.user(all[i]), left + nw + 6.0 + i.to_f32() * std.f32.floor(k * 0.7), 3.0, k, AVATAR) }
+    }
+}
+
+/// How many of `n` are named in a list that may be so high; the line that counts the others needs its own room.
+priv fn seers_rows(n: u64, room: f32) -> u64 {
+    let most = std.num.clamp((room - 44.0) / SEERS_LINE, 2.0, SEERS_ROWS.to_f32()).to_u64()
+    if n <= most { n } else { most - 1 }
+}
+
+priv fn seers_high(n: u64, rows: u64) -> f32 { if n == 0 { 40.0 } else { 44.0 + (rows + if n > rows { 1 } else { 0 }).to_f32() * SEERS_LINE } }
+
+priv fn seers_list(mut v: ui.View<Msg>, a: App, s: Skin, all: Vec<u64>, rows: u64, x: f32, y: f32) {
+    let n = all.len()
+    let h = seers_high(n, rows)
+    put(mut v, "seerlist", 0, x, y, SEERS_W, h, ui.Style { overlay: true, blocks_input: false, ..s.make(.Slip) }) { mut v =>
+        coat(mut v, s, .Slip, SEERS_W, h)
+        let head = if n == 0 { a.t("Nobody is watching yet") } else { a.tn(n, "{n} person watching", "{n} people watching") }
+        say(mut v, cut(mut v, head, 13.0, ui.FACE_SEMIBOLD, SEERS_W - 28.0), 14.0, 10.0, SEERS_W - 28.0, 20.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+        for i in 0..rows {
+            let top = 36.0 + i.to_f32() * SEERS_LINE
+            face(mut v, a, s, "f", i, a.store.user(all[i]), 14.0, top + 4.0, 24.0, AVATAR)
+            let name = cut(mut v, if all[i] == a.store.me.id { a.t("You") } else { a.store.name_in(a.call.guild, all[i]) }, 14.0, ui.FACE_MEDIUM, SEERS_W - 62.0)
+            tell_line(mut v, a, name, 48.0, top, SEERS_W - 58.0, SEERS_LINE, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
+        }
+        if n > rows { say(mut v, a.tv("{n} more", [("n", "${n - rows}")]), 48.0, 36.0 + rows.to_f32() * SEERS_LINE, SEERS_W - 62.0, SEERS_LINE, Pen { size: 13.0, color: s.dim }) }
+    }
+}
+
+/// What the helper was told to connect to.
+priv fn calls_of(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Av(t) { if t.contains("\"do\":\"call\"") { out.push(t.clone()) } } }
+    out
+}
+
+test "somebody beginning to watch does not make Krew forget where the stream is" {
+    let a = App { signed: true, helper: .Up, call: Call { state: .Up, channel: 9, guild: 1 } }
+    a.store.me = User { id: 100, name: "me" }
+    let key = "guild:1:9:101"
+    a.shares.push(Share { key: key.clone(), user: 101 })
+    a.call_news(.Stream { key: key.clone(), server: 900, channel: 8, viewers: [100] })
+    a.call_news(.StreamAt { key: key.clone(), endpoint: "one.example", token: "t" })
+    assert calls_of(a).len() == 1
+    // Told without the server, as Discord does it. Nothing is connected anew for that.
+    a.call_news(.Stream { key: key.clone(), server: 0, channel: 0, viewers: [100, 102] })
+    assert calls_of(a).len() == 1
+    // Discord moves the stream to another of its servers, and it goes on there.
+    a.call_news(.StreamAt { key, endpoint: "two.example", token: "t2" })
+    let l = calls_of(a)
+    assert l.len() == 2 && l[1].contains("two.example") && l[1].contains("\"server\":\"900\"") && l[1].contains("\"channel\":\"8\"")
+}
+
+test "who watches is known of the screens that are open here, and of no others" {
+    let a = App { signed: true, call: Call { state: .Up, channel: 9, guild: 1 } }
+    a.store.me = User { id: 100, name: "me" }
+    for i in 0u64..4 { a.store.voices.insert(100 + i, Voice { user: 100 + i, guild: 1, channel: 9 }) }
+    assert a.seers(101) is .None
+    a.shares.push(Share { key: "guild:1:9:101", user: 101 })
+    // Until something of it is there, nothing is said.
+    assert a.seers(101) is .None
+    a.call_news(.Stream { key: "guild:1:9:101", server: 900, channel: 9, viewers: [100] })
+    assert a.seers(101) == .Some([100])
+    a.call_news(.Stream { key: "guild:1:9:101", server: 0, channel: 0, viewers: [100, 103, 101, 102, 103] })
+    // Not who shows it, nobody twice, and oneself last.
+    assert a.seers(101) == .Some([103, 102, 100])
+    // Who goes out of the call is gone at once.
+    let _ = a.store.voices.modify(103) { mut v => v.channel = 0 }
+    assert a.seers(101) == .Some([102, 100])
+    // One's own: nobody at first, and never oneself.
+    a.shares.push(Share { key: "guild:1:9:100", user: 100, own: true, up: true })
+    assert a.seers(100) == .Some([])
+    a.call_news(.Stream { key: "guild:1:9:100", server: 0, channel: 0, viewers: [102] })
+    assert a.seers(100) == .Some([102]) && a.seers(101) == .Some([102, 100])
+}
+
+test "the names never need more room than there is" {
+    for n in 0u64..40 { for room in [120.0f32, 200.0, 234.0, 400.0, 900.0] {
+        let rows = seers_rows(n, room)
+        assert rows <= n && (n == 0 || rows >= 1) && seers_high(n, rows) <= room
+        // Nobody is left out for whom the line that counts the others would do.
+        assert n == rows || n - rows >= 2
+    } }
+    assert seers_rows(8, 900.0) == 8 && seers_rows(9, 900.0) == 7
+}

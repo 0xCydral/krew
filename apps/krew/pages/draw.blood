@@ -679,7 +679,7 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
         }
     }
     if a.gear is .Some(_) && a.over is .Menu { .. } { return }
-    let names: [str; 5] = [if e.muted { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, if e.deaf { a.t("Hear  $CTRL Shift D") } else { a.t("Hear nothing  $CTRL Shift D") }, a.t("Settings  $CTRL ,"), a.t("Microphone"), a.t("Speakers")]
+    let names: [str; 5] = [if e.muted || e.deaf { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, if e.deaf { a.t("Hear  $CTRL Shift D") } else { a.t("Hear nothing  $CTRL Shift D") }, a.t("Settings  $CTRL ,"), a.t("Microphone"), a.t("Speakers")]
     let step: f32 = if w > 260.0 { 45.0 } else { 32.0 }
     let from = w - if w > 260.0 { 126.0 } else { 104.0 }
     let home = v.id_at("me", 0).child("in")

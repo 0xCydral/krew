@@ -174,8 +174,9 @@ pub fn draw_corner(a: App, s: Skin, mut v: ui.View<Msg>) {
     v.on_click(.Corner(.Go))
     plate(mut v, 0.0, 0.0, w, ph, 0.0, hue(0x050505))
     if !moving_picture(mut v, a, film_name(user, screen), 0.0, 0.0, w, ph, 0.0) { face(mut v, a, s, "f", 0, a.store.user(user), w * 0.5 - 32.0, ph * 0.5 - 32.0, 64.0, AVATAR) }
-    let name = cut(mut v, if screen { a.tv("{name}'s screen", [("name", a.store.name_in(a.call.guild, user))]) } else { a.store.name_in(a.call.guild, user) }, 13.0, FACE_NOTE, w - 40.0)
+    let name = cut(mut v, if screen { a.tv("{name}'s screen", [("name", a.store.name_in(a.call.guild, user))]) } else { a.store.name_in(a.call.guild, user) }, 13.0, FACE_NOTE, w - 40.0 - if screen { seers_room(mut v, a, user, w, ph) } else { 0.0 })
     name_plate(mut v, a, s, "name", name, .None, 7.0, ph - 29.0, 22.0, 6.0)
+    if screen { draw_seers(mut v, a, s, user, w, ph, ph - 30.0) }
     glass(mut v, s, w, h, 14.0, 0.28, 0.10)
     let up = a.call.state is .Up
     icon(mut v, "how", 0, .Signal, 11.0, ph + 11.0, 18.0, if up { s.foam } else { s.gold })

@@ -2,6 +2,16 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.6
+
+- **Who is watching a stream stands on it.** An eye, a number and the first faces at the lower right of every stream you show or watch, also over the whole
+  window and in the small picture. Rest the mouse on it for the names. Of a stream you have not opened Discord tells nobody who watches it.
+- **A stream follows when Discord moves it to another server.** As soon as somebody else began to watch, Krew forgot which stream it was in at Discord, and
+  could not go on after such a move.
+- **Showing another window says when that did not work.** Krew closed the panel as if the new window was seen, while the others still saw the one before.
+  Now the panel stays, and says what they still see and why.
+- The microphone's button says "Speak" while you hear nothing, as a click on it lets the others hear you again. It said "Mute".
+
 ## 0.9.5
 
 - **A click on another voice channel goes over to it again.** Who was in a call and clicked another voice channel was put out of the first and never came to the second:

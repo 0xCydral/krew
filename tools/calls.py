@@ -617,6 +617,8 @@ def share_screen():
         r.check("and fills it", until(lambda: "910" in r.voice.rooms and ME in r.voice.rooms["910"].conns, 10))
         r.ana("910", group="909", kind="stream", id="theirs", who=a)
         a.do("look", id="theirs", user=ME, on=True, w=640, h=640)
+        # Discord says who watches, without naming the server again.
+        r.event("STREAM_UPDATE", stream_key=f"guild:{HALL}:{ROOM}:{ME}", region="here", viewer_ids=[ANA], paused=False)
         def seen(**k): a.wait(on="frame", key=f"call:theirs:{ME}"); av.sees(a, f"call:theirs:{ME}", **k)
         g = good(seen)
         r.check("the others see what was chosen", g is True, g)
@@ -783,6 +785,7 @@ def leave():
         if op == 20:
             r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
             r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+            r.event("STREAM_UPDATE", stream_key=d["stream_key"], region="here", viewer_ids=[ME], paused=False)
 
     def during(r):
         r.voice.groups.update({"900": 899})
