@@ -2754,7 +2754,7 @@ def main():
         if QEMU not in socket.gethostbyname_ex(socket.gethostname())[2]: skip["direct_unasked"] = "only in the Windows made for tests: elsewhere it would send into a real network"
         if not all(OUTPUTS): skip["sound_once"] = skip["stream_sound_clocks"] = skip["stream_sound_large"] = skip["stream_sound_whole"] = skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
     if not shutil.which("c++"): skip["line_control"] = skip["voice_buffer"] = skip["direct_sound_line"] = "no c++ here; it says the same on every computer"
-    elif not shutil.which("pkg-config"): skip["voice_buffer"] = skip["direct_sound_line"] = "no pkg-config here to find opus with; it says the same on every computer"
+    elif WINDOWS: skip["voice_buffer"] = skip["direct_sound_line"] = "needs opus to build with; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
@@ -2768,7 +2768,7 @@ def main():
         from window import capture_refused
         why = capture_refused()
         if why: os.environ["KREW_AV_TEST_PICTURE"] = "1"      # the others only need something to be seen
-        if why: skip.update(dict.fromkeys(("screen_share", "comes_back", "window_silent", "window_rests", "window_share", "window_change", "window_still", "window_encoders", "window_codecs", "window_auto"), why))
+        if why: skip.update(dict.fromkeys(("screen_share", "comes_back", "window_silent", "window_rests", "window_share", "window_change", "window_still", "window_encoders", "window_codecs", "window_auto", "direct_watch", "direct_many", "direct_falls"), why))
     explicit = bool(sys.argv[3:])
     names = sys.argv[3:] or list(tests)
     default_jobs = min(4, max(2, (os.cpu_count() or 4) // 4)) if WINDOWS else 10
