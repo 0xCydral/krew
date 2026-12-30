@@ -28,8 +28,14 @@ void let_in(Repeats& r)
 
 void look_at(std::vector<Part>& parts, Repeats& r)
 {
-    // The voices twice as often as the rest: they are what one hears first.
-    bool call = r.may_call && (!r.may_others || r.looks++ % 4 != 3);
+    // It plays where the call plays by now, so it cannot play that again.
+    if (r.of == Repeats::Of::Call && !r.may_call) {
+        if (++r.clean >= kClean / 4) let_in(r);
+        return;
+    }
+    // The voices more often than the rest: they are what one hears first. But one left out for another's sake is looked at for
+    // that every other time, also when the other one has ended: only so it is ever heard again.
+    bool call = r.may_call && (r.of == Repeats::Of::Other ? r.looks++ % 2 == 0 : !r.may_others || r.looks++ % 4 != 3);
     Doubled& d = call ? r.call : r.others;
     if (!d.due()) return;
     bool again = d.look(d.take()) && d.delay_ms() > kLater;

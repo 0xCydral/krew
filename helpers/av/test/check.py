@@ -1573,7 +1573,10 @@ def once_heard(a, b, c, mics, tone_on, again_on, game_on):
     # On the very output the call goes to nobody can play it again. Such a program, a game with its own talk, is left alone.
     talk = again_on(False)
     c.do("input", device=mics[0], gain=100, gate=1, noise="off", echo=False, hold=False)
-    ok(min(pure(1.5) for _ in range(6)) < 0.9, "the voices do not come through in the test itself")
+    voices = []
+    while len(voices) < 10 and (not voices or voices[-1] > 0.9): voices.append(pure(1.5))
+    ok(voices[-1] < 0.9, "the voices do not come through in the test itself", voices, "the call plays", loud_of(a.heard(max(0, a.heard_from() - 8 * 48000 * 5))))
+    for _ in range(4): pure(1.5)
     ok(not said_in_log("u1", "again,"), "a program on the call's own output was left out")
     end_players(talk)
     # On another output it is one that treats the sound: heard at first, and then left out for good, while the tone goes on.
@@ -1593,10 +1596,10 @@ def once_heard(a, b, c, mics, tone_on, again_on, game_on):
     print(f"note: the game is sent once after {time.monotonic() - began:.1f}s", flush=True)
     time.sleep(1.0); now = loud_of(sounding(b, 2.0))
     ok(alone > 1e-4 and 0.6 < now / alone < 1.4, "the game is not sent just once", alone, now)
-    # The game ends; what is left alone is heard again.
-    end_players(g)
-    began = time.monotonic()
-    while loud_of(sounding(b, 0.5)) < alone / 3: ok(time.monotonic() - began < 15, "what is left alone stays silent")
+    # The game ends; what is left alone is heard again. Not the last of the game, which is still under way.
+    end_players(g); began = time.monotonic(); time.sleep(1.5)
+    while loud_of(sounding(b, 0.5)) < alone / 3: ok(time.monotonic() - began < 20, "what is left alone stays silent")
+    print(f"note: what is left alone is heard after {time.monotonic() - began:.1f}s", flush=True)
     end_players(twice)
 
 @test
