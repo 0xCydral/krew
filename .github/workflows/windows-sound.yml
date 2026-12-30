@@ -1,5 +1,5 @@
 # What only a Windows with two sound outputs can tell: which programs a share takes the sound of, and that a call leaves
-# other programs as loud as they were. It has a made-up sound card (VB-CABLE) with two outputs.
+# other programs as loud as they were. It has two made-up sound cards.
 name: Windows sound
 
 on:
@@ -59,20 +59,24 @@ jobs:
         run: choco install -y --no-progress ffmpeg-full
       - name: A made-up sound card
         uses: LABSN/sound-ci-helpers@55846af113d30a2e6aa99be178b41a59ea92c759
-      - name: Which outputs there are
-        shell: bash
+      # The cable's two outputs cannot play at the same time.
+      - name: And another
+        shell: pwsh
+        timeout-minutes: 3
         run: |
-          python - <<'E' >> "$GITHUB_ENV"
-          import subprocess
-          out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-PnpDevice -Class AudioEndpoint -Status OK | % FriendlyName"], capture_output=True, text=True).stdout
-          names = [n for n in out.splitlines() if "VB-Audio" in n and not n.startswith("CABLE Output")]
-          print("said:", names, file=__import__("sys").stderr)
-          other = next(n for n in names if "16" in n); first = next(n for n in names if n != other)
-          print("KREW_AV_TEST_OUTPUT=" + first[:28]); print("KREW_AV_TEST_OTHER_OUTPUT=" + other[:28])
-          E
+          $d = Join-Path $env:RUNNER_TEMP card; New-Item -ItemType Directory $d | Out-Null; Set-Location $d
+          Invoke-WebRequest https://github.com/VirtualDrivers/Virtual-Audio-Driver/releases/download/25.7.14/Virtual.Audio.Driver.Signed.-.25.7.14.zip -OutFile s.zip
+          if ((Get-FileHash s.zip).Hash -ne "DD10560994DE65A7E587FB8B93C0D7E9838292D9C3566A0976C2786D727292BD") { throw "another file than expected" }
+          Expand-Archive s.zip in
+          $inf = (Get-ChildItem in -Recurse -Filter *.inf).FullName; $sys = (Get-ChildItem in -Recurse -Filter *.sys).FullName
+          (Get-AuthenticodeSignature $sys).SignerCertificate | Export-Certificate -FilePath c.cer | Out-Null
+          Import-Certificate c.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          $dev = (Get-ChildItem "$env:GITHUB_WORKSPACE\..\..\_actions\LABSN" -Recurse -Filter devcon.exe | Select-Object -First 1).FullName
+          & $dev install $inf ROOT\VirtualAudioDriver
+          Start-Sleep 3; Get-PnpDevice -Class AudioEndpoint -Status OK | Format-Table -AutoSize FriendlyName
       - name: Run them
         shell: bash
-        env: { KREW_TEST_MACHINE: "1", JOBS: "1", SLOW: "2", PYTHONIOENCODING: utf-8, NAMES: "${{ matrix.names }}" }
+        env: { KREW_TEST_MACHINE: "1", JOBS: "1", SLOW: "2", PYTHONIOENCODING: utf-8, KREW_AV_TEST_OUTPUT: "Speakers (VB-Audio", KREW_AV_TEST_OTHER_OUTPUT: "Speakers (Virtual Audio", NAMES: "${{ matrix.names }}" }
         run: python helpers/av/test/check.py dist/helper/krew-av.exe build/av-test $NAMES
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()

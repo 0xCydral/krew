@@ -128,7 +128,7 @@ the voice checks need ffmpeg's `flite` filter, and pass with a word about it wit
 `stream_sound` check plays sines of its own on two real outputs, at most 0.01 loud. Name them, each by a
 part of its name, in `KREW_AV_TEST_OUTPUT` and `KREW_AV_TEST_OTHER_OUTPUT`; without them it is skipped.
 `others_stay_loud` opens the system's own microphone and output, so it runs only with `KREW_TEST_MACHINE=1`, on a machine made for tests.
-`.github/workflows/windows-sound.yml` runs all of these on GitHub, on a made-up sound card with two outputs, for every branch named `try/…`.
+`.github/workflows/windows-sound.yml` runs all of these on GitHub, on two made-up sound cards, for every branch named `try/…`.
 
 `test/quality.py` judges scalers and encoders with made-up scenes (`test/picture.cpp`), and `test/packets.cpp` packs real streams and takes
 them apart again. Both are built by hand against the helper's objects; their first lines say how to use them.
