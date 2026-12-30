@@ -886,7 +886,10 @@ std::unique_ptr<Camera> open_screen(const std::string& source, int fps, Camera::
         return nullptr;
     }
     // The servers of GitHub capture no windows: the tests of sound and lines take a made-up picture there.
-    if (testing() && getenv("KREW_AV_TEST_PICTURE")) return open_pattern(1280, 720, fps, std::move(got), std::move(gone));
+    if (int w = 1280, h = 720; testing() && getenv("KREW_AV_TEST_PICTURE")) {
+        screen_size(source, w, h);
+        return open_pattern(w, h, fps, std::move(got), std::move(gone));
+    }
     Apartment apartment;
     if (!has_screen(why)) return nullptr;
     const Win& win = api();
