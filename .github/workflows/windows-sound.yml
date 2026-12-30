@@ -1,0 +1,89 @@
+# What only a Windows with two sound outputs can tell: which programs a share takes the sound of, and that a call leaves
+# other programs as loud as they were. It has a made-up sound card (VB-CABLE), twice.
+name: Windows sound
+
+on:
+  push:
+    branches: ["try/**"]
+  workflow_dispatch:
+    inputs:
+      names:
+        description: Which checks, with spaces between them; none means all of them
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-sound-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - run: sudo tools/release/windows-packages.sh
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: libs
+        with:
+          path: |
+            .libs/windows
+            .libs/llvm-mingw
+          key: windows-${{ hashFiles('tools/release/windows-libs.sh') }}
+      - if: steps.libs.outputs.cache-hit != 'true'
+        run: tools/release/windows-libs.sh
+      - run: helpers/av/build-windows.sh dist/helper
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: helper, path: dist/helper, retention-days: 3, compression-level: 0 }
+
+  sound:
+    needs: helper
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        names: ${{ fromJSON(inputs.names && format('["{0}"]', inputs.names) || '["others_stay_loud sound_once sound_choosing","stream_sound doubled_voices","stream_sound_whole"]') }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: helper, path: dist/helper }
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.13" }
+      - name: ffmpeg
+        run: choco install -y --no-progress ffmpeg-full
+      - name: A made-up sound card
+        uses: LABSN/sound-ci-helpers@55846af113d30a2e6aa99be178b41a59ea92c759
+      - name: And a second one
+        shell: pwsh
+        run: |
+          $at = Get-ChildItem -Path "$env:GITHUB_WORKSPACE\..\..\_actions\LABSN" -Recurse -Filter devcon.exe | Select-Object -First 1
+          Push-Location $at.DirectoryName
+          .\devcon.exe install vbcable\vbMmeCable64_win10.inf VBAudioVACWDM
+          Pop-Location
+          Restart-Service AudioEndpointBuilder -Force; Start-Service Audiosrv; Start-Sleep 3
+          Get-PnpDevice -Class MEDIA, AudioEndpoint | Format-Table -AutoSize Status, FriendlyName, InstanceId | Out-String -Width 200
+          reg query "HKCU\Software\Microsoft\Multimedia\Audio" /s
+      - name: Which outputs there are
+        shell: bash
+        run: |
+          python - <<'E' >> "$GITHUB_ENV"
+          import subprocess, json, re
+          out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-PnpDevice -Class AudioEndpoint -Status OK | % FriendlyName"], capture_output=True, text=True).stdout
+          names = [n for n in out.splitlines() if n.startswith("CABLE Input")]
+          print("said:", names, file=__import__("sys").stderr)
+          first = next(n for n in names if not re.search(r"\(\d+- ", n)); other = next((n for n in names if n != first), "")
+          print("KREW_AV_TEST_OUTPUT=" + first[:28]); print("KREW_AV_TEST_OTHER_OUTPUT=" + other[:28])
+          E
+      - name: Run them
+        shell: bash
+        env: { KREW_TEST_MACHINE: "1", JOBS: "1", SLOW: "2", PYTHONIOENCODING: utf-8, NAMES: "${{ matrix.names }}" }
+        run: python helpers/av/test/check.py dist/helper/krew-av.exe build/av-test $NAMES
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with: { name: "sound-${{ strategy.job-index }}", path: "build/av-test/**/*.log", if-no-files-found: ignore, retention-days: 3 }

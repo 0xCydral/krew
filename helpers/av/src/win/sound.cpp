@@ -210,19 +210,36 @@ std::atomic<uint32_t>& epoch_of(EDataFlow flow)
     return flow == eCapture ? in_epoch : out_epoch;
 }
 
+// While somebody's "communications" stream is open, Windows turns down what every other program plays,
+// by 80 % unless told otherwise. A device that was asked for by that role makes such a stream; the same
+// device by its id does not.
+HRESULT system_own(IMMDeviceEnumerator* enumerator, EDataFlow flow, ERole role, Com<IMMDevice>& device)
+{
+    Com<IMMDevice> by_role;
+    HRESULT hr = enumerator->GetDefaultAudioEndpoint(flow, role, by_role.out());
+    if (FAILED(hr)) return hr;
+    LPWSTR id = nullptr;
+    hr = by_role->GetId(&id);
+    if (FAILED(hr)) return hr;
+    hr = enumerator->GetDevice(id, device.out());
+    CoTaskMemFree(id);
+    return hr;
+}
+
 // A named device that is gone gives the system's own; the test run gets nothing instead, so that it
-// can never fall back to real hardware.
+// can never fall back to real hardware. On a machine made for tests it may ask for "default".
 bool choose(IMMDeviceEnumerator* enumerator, EDataFlow flow, ERole role, const std::string& wanted,
             Com<IMMDevice>& device, bool& uses_default, uint32_t& epoch, HRESULT& why)
 {
     uses_default = false;
     epoch = 0;
     why = S_OK;
-    if (wanted.empty()) {
-        if (testing()) return false;
+    const bool test_default = testing() && wanted == "default" && getenv("KREW_TEST_MACHINE");
+    if (wanted.empty() || test_default) {
+        if (testing() && !test_default) return false;
         uses_default = true;
         epoch = epoch_of(flow).load(std::memory_order_relaxed);
-        why = enumerator->GetDefaultAudioEndpoint(flow, role, device.out());
+        why = system_own(enumerator, flow, role, device);
         return SUCCEEDED(why);
     }
     Com<IMMDeviceCollection> all;
@@ -249,7 +266,7 @@ bool choose(IMMDeviceEnumerator* enumerator, EDataFlow flow, ERole role, const s
     if (testing()) return false;
     uses_default = true;
     epoch = epoch_of(flow).load(std::memory_order_relaxed);
-    why = enumerator->GetDefaultAudioEndpoint(flow, role, device.out());
+    why = system_own(enumerator, flow, role, device);
     return SUCCEEDED(why);
 }
 
@@ -266,8 +283,8 @@ std::string friendly_name(IMMDevice* device)
     return name;
 }
 
-// Communications category keeps the call's policy; raw turns off Windows' own echo and noise work,
-// which we do ourselves. False means this client did not accept raw.
+// Not the category for communications, which turns down all other programs (see system_own). Raw turns
+// off Windows' own echo and noise work, which we do ourselves. False means this client did not accept raw.
 bool set_mic_properties(IAudioClient* client, bool raw)
 {
     Com<IAudioClient2> client2;
@@ -275,7 +292,7 @@ bool set_mic_properties(IAudioClient* client, bool raw)
     AudioClientProperties props{};
     props.cbSize = sizeof(props);
     props.bIsOffload = FALSE;
-    props.eCategory = AudioCategory_Communications;
+    props.eCategory = AudioCategory_Other;
     props.Options = raw ? AUDCLNT_STREAMOPTIONS_RAW : AUDCLNT_STREAMOPTIONS_NONE;
     return SUCCEEDED(client2->SetClientProperties(&props));
 }
@@ -438,10 +455,8 @@ void in_thread(std::shared_ptr<Stream> s, std::string wanted)
     }
 }
 
-// Fills whatever space the endpoint buffer has, and reports latency as stream latency plus queued
-// frames. Runs before Start to preload the buffer, then on each event.
-// Our microphone is a communications stream, which lets Windows quiet other sessions. Our own
-// speakers' session opts out so call chimes and clips stay at their set level. Failure is harmless.
+// Another program's communications stream lets Windows turn down all others. Our speakers' session
+// opts out, so the call, its chimes and clips stay at their set level. Failure is harmless.
 void opt_out_of_ducking(IAudioClient* client)
 {
     Com<IAudioSessionControl> control;
@@ -451,6 +466,8 @@ void opt_out_of_ducking(IAudioClient* client)
     control2->SetDuckingPreference(TRUE);
 }
 
+// Fills whatever space the endpoint buffer has, and reports latency as stream latency plus queued
+// frames. Runs before Start to preload the buffer, then on each event.
 bool fill_out(IAudioClient* client, IAudioRenderClient* render, UINT32 buffer_frames)
 {
     UINT32 padding = 0;

@@ -1285,6 +1285,38 @@ def stream_sound_large():
         stop_tones(tones)
         if r: r.close()
 
+def others_stay_loud():
+    """Windows: a call does not turn down what other programs play."""
+    import loud
+    meter = loud.Meter(); h = None
+    for name in filter(None, OUTPUTS):                      # the one of them that is the system's own
+        tone, _ = tone_player(name, 710); time.sleep(1)
+        if meter.loudest(0.5) > 1e-3: break
+        stop_tones([tone])
+    def share(during):
+        """How loud the other program is while that is open, beside how loud it is alone, before and after it."""
+        before = meter.loudest(1); ok(before > 1e-3, "the tone is not on the system's own output", before)
+        it = during(); time.sleep(3); now = meter.loudest(1); it.close(); time.sleep(3)
+        after = meter.loudest(1); ok(0.9 < after / before < 1.1, "the tone does not come back", before, after)
+        return now / before
+    try:
+        ways = {"role and category": (loud.COMMUNICATIONS, loud.CALL), "role alone": (loud.COMMUNICATIONS, loud.OTHER), "category alone": (loud.CONSOLE, loud.CALL),
+                "neither": (loud.COMMUNICATIONS, loud.OTHER, True)}
+        left = {name: share(lambda: loud.Capture(*how)) for name, how in ways.items()}
+        print("note: of another program is left, with a microphone opened by " + ", ".join(f"{k} {v:.2f}" for k, v in left.items()), flush=True)
+        ok(left["role and category"] < 0.5, "this Windows turns nobody down, so nothing can be tried")
+        def call():
+            nonlocal h
+            h = Helper(BINARY, FOLDER, env={"KREW_TEST_MACHINE": "1"}); h.do("input", device="default", gain=100, gate=1, noise="off", echo=False, hold=False)
+            h.do("output", device="default", gain=100); s = server(); h.user = "1"; join(h, s, id="v"); return h
+        now = share(call)
+        print(f"note: in a call of Krew {now:.2f}", flush=True)
+        ok(0.9 < now < 1.1, "a call turns other programs down", now)
+        said = open(os.path.join(FOLDER, "a.log"), errors="replace").read()
+        ok("microphone: " not in said and "speakers: " not in said, "a device did not open", said[-600:])
+    finally:
+        stop_tones([tone]); close_helper(h); meter.close()
+
 # The two outputs that stream_sound may play on, each named by a part of its name.
 OUTPUTS = tuple(os.environ.get(x, "").strip() for x in ("KREW_AV_TEST_OUTPUT", "KREW_AV_TEST_OTHER_OUTPUT"))
 
@@ -2712,6 +2744,8 @@ def main():
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
         tests["sound_once"] = sound_once_windows
+        tests["others_stay_loud"] = others_stay_loud
+        if os.environ.get("KREW_TEST_MACHINE") != "1" or not OUTPUTS[0]: skip["others_stay_loud"] = "opens the system's own microphone and output: only on a machine for tests, with KREW_TEST_MACHINE=1"
         tests["stream_sound_whole"] = stream_sound_whole
         tests["stream_sound_large"] = stream_sound_large
         tests["stream_sound_clocks"] = stream_sound_clocks
@@ -2739,7 +2773,7 @@ def main():
     room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
     heavy_room = threading.Semaphore(1) if WINDOWS else None
     heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share",
-             "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "sound_once", "stream_sound", "stream_sound_whole", "stream_sound_large", "stream_sound_clocks"}
+             "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "sound_once", "others_stay_loud", "stream_sound", "stream_sound_whole", "stream_sound_large", "stream_sound_clocks"}
     def go(name):
         if name in skip:
             print(f"skip {name} ({skip[name]})", flush=True)
