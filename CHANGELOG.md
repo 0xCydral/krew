@@ -4,8 +4,8 @@ What people who use Krew will notice, newest first.
 
 ## 0.9.7
 
-- **A call no longer turns down everything else on Windows.** Windows lowers all other programs, by 80 % unless told otherwise, as long as a program has its
-  microphone open in the way meant for phone calls. Krew did that. Now games, music and videos stay as loud as they were when you join.
+- **A call no longer turns down everything else on Windows.** Windows lowers all other programs, by 80 % unless told otherwise, as long as a program plays
+  in the way meant for phone calls. Krew did that whenever its output was left at the system's own. Now games, music and videos stay as loud as they were.
 - **A shared screen no longer sounds double.** Programs that treat the sound of a PC, such as an equaliser, a mixer or the software of a headset, take what is
   played on one output and play it again on another. A share took both: the game twice, a little apart, or the voices of the call once more. Krew only knew such
   programs by name, and only those for calls. Now it hears by itself which program repeats what another plays, and leaves it out after some seconds.

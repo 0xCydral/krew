@@ -210,9 +210,8 @@ std::atomic<uint32_t>& epoch_of(EDataFlow flow)
     return flow == eCapture ? in_epoch : out_epoch;
 }
 
-// While somebody's "communications" stream is open, Windows turns down what every other program plays,
-// by 80 % unless told otherwise. A device that was asked for by that role makes such a stream; the same
-// device by its id does not.
+// While a program plays on a device it asked for by the role of communications, Windows turns down what
+// every other program plays, by 80 % unless told otherwise. The same device by its id does not do that.
 HRESULT system_own(IMMDeviceEnumerator* enumerator, EDataFlow flow, ERole role, Com<IMMDevice>& device)
 {
     Com<IMMDevice> by_role;

@@ -1,11 +1,11 @@
 """Windows: how loud the system's own output is, and a stream that makes Windows turn other programs down.
 
-Windows turns down what all others play while a "communications" stream is open. `Meter` hears what is left of it;
-`Capture` opens the system's microphone in one of the ways a program can, and reads nothing from it."""
+Windows turns down what all others play while a program plays on the device for calls (asked for by that role), or says that
+its sound is a call. `Meter` hears what is left of the others; `Silence` plays nothing, opened in one of the ways a program can."""
 import ctypes, time, uuid
 from ctypes import wintypes
 
-RENDER, CAPTURE = 0, 1
+RENDER = 0
 CONSOLE, COMMUNICATIONS = 0, 2                     # ERole
 OTHER, CALL = 0, 3                                 # AUDIO_STREAM_CATEGORY
 
@@ -57,9 +57,10 @@ class Meter:
         return most
     def close(self): release(self.it)
 
-class Capture:
+class Silence:
+    """Every program has one session with all its streams, and that stays a call's: only the first one opened tells anything."""
     def __init__(self, role, category, by_id=False):
-        dev = device(CAPTURE, role, by_id)
+        dev = device(RENDER, role, by_id)
         try: self.it = activated(dev, "726778CD-F60A-4EDA-82DE-E47610CD78AA")            # IAudioClient2
         finally: release(dev)
         p = Properties(ctypes.sizeof(Properties), 0, category, 0); call(self.it, 16, ctypes.byref(p), types=(P,))

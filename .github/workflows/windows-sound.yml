@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names && format('["{0}"]', inputs.names) || '["others_stay_loud sound_once sound_choosing","stream_sound doubled_voices","stream_sound_whole"]') }}
+        names: ${{ fromJSON(inputs.names && format('["{0}"]', inputs.names) || '["others_stay_loud sound_choosing doubled_voices","sound_once","stream_sound","stream_sound_whole"]') }}
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

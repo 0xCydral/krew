@@ -1300,11 +1300,9 @@ def others_stay_loud():
         after = meter.loudest(1); ok(0.9 < after / before < 1.1, "the tone does not come back", before, after)
         return now / before
     try:
-        ways = {"role and category": (loud.COMMUNICATIONS, loud.CALL), "role alone": (loud.COMMUNICATIONS, loud.OTHER), "category alone": (loud.CONSOLE, loud.CALL),
-                "neither": (loud.COMMUNICATIONS, loud.OTHER, True)}
-        left = {name: share(lambda: loud.Capture(*how)) for name, how in ways.items()}
-        print("note: of another program is left, with a microphone opened by " + ", ".join(f"{k} {v:.2f}" for k, v in left.items()), flush=True)
-        ok(left["role and category"] < 0.5, "this Windows turns nobody down, so nothing can be tried")
+        left = {"by its id": share(lambda: loud.Silence(loud.COMMUNICATIONS, loud.OTHER, by_id=True)), "for calls": share(lambda: loud.Silence(loud.COMMUNICATIONS, loud.OTHER))}
+        print("note: of another program is left, while a program plays on the device " + ", ".join(f"{k} {v:.2f}" for k, v in left.items()), flush=True)
+        ok(left["for calls"] < 0.5, "this Windows turns nobody down, so nothing can be tried")
         def call():
             nonlocal h
             h = Helper(BINARY, FOLDER, env={"KREW_TEST_MACHINE": "1"}); h.do("input", device="default", gain=100, gate=1, noise="off", echo=False, hold=False)
