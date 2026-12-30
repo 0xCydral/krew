@@ -1,5 +1,5 @@
 # What only a Windows with two sound outputs can tell: which programs a share takes the sound of, and that a call leaves
-# other programs as loud as they were. It has a made-up sound card (VB-CABLE), twice.
+# other programs as loud as they were. It has a made-up sound card (VB-CABLE) with two outputs.
 name: Windows sound
 
 on:
@@ -59,25 +59,15 @@ jobs:
         run: choco install -y --no-progress ffmpeg-full
       - name: A made-up sound card
         uses: LABSN/sound-ci-helpers@55846af113d30a2e6aa99be178b41a59ea92c759
-      - name: And a second one
-        shell: pwsh
-        run: |
-          $at = Get-ChildItem -Path "$env:GITHUB_WORKSPACE\..\..\_actions\LABSN" -Recurse -Filter devcon.exe | Select-Object -First 1
-          Push-Location $at.DirectoryName
-          .\devcon.exe install vbcable\vbMmeCable64_win10.inf VBAudioVACWDM
-          Pop-Location
-          Restart-Service AudioEndpointBuilder -Force; Start-Service Audiosrv; Start-Sleep 3
-          Get-PnpDevice -Class MEDIA, AudioEndpoint | Format-Table -AutoSize Status, FriendlyName, InstanceId | Out-String -Width 200
-          reg query "HKCU\Software\Microsoft\Multimedia\Audio" /s
       - name: Which outputs there are
         shell: bash
         run: |
           python - <<'E' >> "$GITHUB_ENV"
-          import subprocess, json, re
+          import subprocess
           out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-PnpDevice -Class AudioEndpoint -Status OK | % FriendlyName"], capture_output=True, text=True).stdout
-          names = [n for n in out.splitlines() if n.startswith("CABLE Input")]
+          names = [n for n in out.splitlines() if "VB-Audio" in n and not n.startswith("CABLE Output")]
           print("said:", names, file=__import__("sys").stderr)
-          first = next(n for n in names if not re.search(r"\(\d+- ", n)); other = next((n for n in names if n != first), "")
+          other = next(n for n in names if "16" in n); first = next(n for n in names if n != other)
           print("KREW_AV_TEST_OUTPUT=" + first[:28]); print("KREW_AV_TEST_OTHER_OUTPUT=" + other[:28])
           E
       - name: Run them
