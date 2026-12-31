@@ -20,6 +20,12 @@ extern "C" {
 
 #include "util.hpp"
 
+#ifdef _WIN32
+#include <AMF/components/VideoEncoderAV1.h>
+#include <AMF/components/VideoEncoderHEVC.h>
+#include <AMF/components/VideoEncoderVCE.h>
+#endif
+
 namespace {
 
 constexpr int kMostRate = 16000000;  // by Discord; kMostDirect is for straight to a friend
@@ -164,6 +170,7 @@ class Card final : public Encoder {
             set_rate(bps);  // taken over with the next picture
             return;
         }
+        if (amd_rate(bps)) return;
         // The others only take it when they are opened, which costs a key picture: less at once, more in larger and rarer steps.
         int64_t now = now_us();
         if (bps < now_rate_ * 9 / 10) {
@@ -183,6 +190,37 @@ class Card final : public Encoder {
     bool by_time() const override { return false; }
 
   private:
+#ifdef _WIN32
+    // AMD's encoder takes another rate while it runs, but FFmpeg has no way to say so. This is how its own context begins
+    // (libavcodec/amfenc.h); the version is the one tools/release/windows-libs.sh builds, and another has to be looked at first.
+    static_assert(LIBAVCODEC_VERSION_MAJOR == 63 && LIBAVCODEC_VERSION_MINOR == 24);
+    struct Amd {
+        const AVClass* about;
+        AVBufferRef* device;
+        amf::AMFComponent* encoder;
+    };
+
+    bool amd_rate(int bps)
+    {
+        if (!name_.ends_with("_amf") || !c_) return false;
+        auto encoder = static_cast<Amd*>(c_->priv_data)->encoder;
+        if (!encoder) return false;
+        const wchar_t *aim = AMF_VIDEO_ENCODER_TARGET_BITRATE, *peak = AMF_VIDEO_ENCODER_PEAK_BITRATE, *room = AMF_VIDEO_ENCODER_VBV_BUFFER_SIZE;
+        if (plan_.codec == Codec::H265) aim = AMF_VIDEO_ENCODER_HEVC_TARGET_BITRATE, peak = AMF_VIDEO_ENCODER_HEVC_PEAK_BITRATE, room = AMF_VIDEO_ENCODER_HEVC_VBV_BUFFER_SIZE;
+        if (plan_.codec == Codec::AV1) aim = AMF_VIDEO_ENCODER_AV1_TARGET_BITRATE, peak = AMF_VIDEO_ENCODER_AV1_PEAK_BITRATE, room = AMF_VIDEO_ENCODER_AV1_VBV_BUFFER_SIZE;
+        auto set = [&](const wchar_t* what, int64_t to) { return encoder->SetProperty(what, to) == AMF_OK; };
+        // The peak is never under the aim, not even in between.
+        bool good = bps > now_rate_ ? set(peak, bps) && set(aim, bps) : set(aim, bps) && set(peak, bps);
+        if (!good) return false;  // opened anew then, as before
+        set_rate(bps);
+        set(room, c_->rc_buffer_size);
+        later_ = 0;
+        return true;
+    }
+#else
+    bool amd_rate(int) { return false; }
+#endif
+
     void set_rate(int bps)
     {
         c_->bit_rate = c_->rc_max_rate = now_rate_ = bps;
@@ -227,7 +265,7 @@ class Card final : public Encoder {
             set("quality", "quality");
             set("rc", "cbr");
             set("forced_idr", "1");
-            set("header_insertion_mode", "idr");
+            set("header_insertion_mode", plan_.codec == Codec::AV1 ? "frame" : "idr");  // with every key picture; AV1 has another word for it
             set("filler_data", "0");
             set("vbaq", "1");
         }

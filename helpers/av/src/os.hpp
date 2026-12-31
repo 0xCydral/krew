@@ -85,6 +85,10 @@ void tidy();           // picture files left by a helper that was killed
 void return_memory();
 [[noreturn]] void exit_now(int code);
 
+// For notes.hpp: the computer, and how busy it was since the last time; empty where nobody asks for that yet.
+std::string computer_told();
+std::string load_told();
+
 int64_t unix_us();
 // The file with the system's trusted certificates, or null when the system keeps them itself.
 const char* ca_file();

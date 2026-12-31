@@ -5,9 +5,34 @@ namespace krew
 /// How many moving pictures can be shown at once.
 pub const SLOTS: u64 = 32
 
+/// So many lines are kept of what sharing a screen costs: some hours of them.
+const MOST_NOTES: u64 = 3000
+
+/// While a screen is shown the helper says every ten seconds how busy the computer, the graphics card and the line are, for when
+/// somebody finds it slow. No names of people, windows or programs are among it, and it stays in a file on this computer.
+priv fn note_in(line: str) -> Option<str> {
+    if !line.starts_with("{\"on\":\"note\"") { return .None }
+    let doc = std.json.Doc.parse(line) catch { _ => return .None }
+    .Some(jstr(doc.root(), "text"))
+}
+
+priv fn keep_note(home: Home, mut notes: Vec<str>, line: str) needs { std.sys.Fs } {
+    if home.cache == "" { return }
+    if notes.len() >= MOST_NOTES { let _ = notes.remove(1) ?? "" }
+    notes.push(line.clone())
+    std.sys.Fs.make_dir_all(home.cache.clone()) catch { _ => {} }
+    std.sys.Fs.write_atomic("${home.cache}/share.txt", std.bytes.of_str("${std.text.join(notes, "\n")}\n")) catch { _ => {} }
+}
+
+test "what a share costs is told apart from everything else the helper says" {
+    assert note_in("{\"on\":\"note\",\"text\":\"12:00:00 begins: 8 threads\"}") == .Some("12:00:00 begins: 8 threads")
+    assert note_in("{\"on\":\"frame\",\"key\":\"note\"}") is .None
+}
+
 /// Reads what the helper says, from each start until it ends.
-pub fn av_worker(starts: std.sync.Channel<desk.Child>, news: std.sync.Channel<News>) needs { desk.Native } {
+pub fn av_worker(home: Home, starts: std.sync.Channel<desk.Child>, news: std.sync.Channel<News>) needs { desk.Native, std.sys.Fs } {
     let room: Vec<u8> = Vec.filled(65_536, 0)
+    let notes: Vec<str> = []
     loop {
         let helper = starts.recv() catch { _ => return }
         let rest: Vec<u8> = []
@@ -17,6 +42,7 @@ pub fn av_worker(starts: std.sync.Channel<desk.Child>, news: std.sync.Channel<Ne
                 if b != 10 { rest.push(b); continue }
                 let line = std.text.from_utf8_lossy(rest)
                 rest.clear()
+                if note_in(line) is .Some(x) { keep_note(home, mut notes, x); continue }
                 if av_news(line) is .Some(x) { tell(news, .Av(x)) }
             }
         }

@@ -133,6 +133,10 @@ part of its name, in `KREW_AV_TEST_OUTPUT` and `KREW_AV_TEST_OTHER_OUTPUT`; with
 `test/quality.py` judges scalers and encoders with made-up scenes (`test/picture.cpp`), and `test/packets.cpp` packs real streams and takes
 them apart again. Both are built by hand against the helper's objects; their first lines say how to use them.
 
+`test/card_sim.cpp` says what sharing costs on one graphics card, and how long a window takes that draws beside it: build with `AV_CARD_SIM=1`, on
+Windows. The AMD graphics in a Ryzen 7 7700X, three sizes of 1280x720 at 60 made of 2560x1440: 90 % busy and 40 pictures a second each with a scaler that
+worked out its weights for every pixel, and a window's picture took 16 ms; now 59 a second and 6 ms, where 4.6 is what it takes alone.
+
 With `KREW_AV_TEST=1` `KREW_AV_NO_CARD=1` keeps everything off the graphics card, `KREW_AV_CARD_BREAKS=N` breaks its encoder after N
 pictures, `KREW_AV_ENCODER` names the one to use (`h264_nvenc`, `openh264`, …) and `KREW_AV_NO_DECODE=AV1,H265` is somebody who cannot
 take those.
@@ -143,7 +147,7 @@ plays from `http://` too.
 ## Not done
 
 - Never run against the real Discord; what it does there is from the documentation only.
-- Sends in one size at a time. Only an NVIDIA card (RTX 4070) was ever tried; AMF and Media Foundation are built in and untried.
+- Sends in one size at a time. Tried are an NVIDIA card (RTX 4070) and AMD's graphics in a Ryzen 7 7700X, with H264 and H265; AV1 on AMD and Media Foundation are built in and untried.
 - On Linux the processor scales and encodes. AV1 and H265 were never sent to another program than this one.
 - On Linux, screens that a compositor offers only as GPU memory (dmabuf) cannot be shared.
 - On Windows, the helper lists screens and windows itself; the tests capture only windows they make,

@@ -154,7 +154,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         Codec asked = Codec::H264;
         int refused = 0;                         // times somebody asked for a key picture lately
         int64_t refused_at = 0;
-        int64_t since = 0, idle_at = 0, low_at = 0, high_at = 0;
+        int64_t since = 0, idle_at = 0, low_at = 0, high_at = 0, noted_at = 0;
         std::atomic<int> size{0};  // which of the sizes
         std::mutex m;
         std::deque<std::shared_ptr<const Picture>> fresh;

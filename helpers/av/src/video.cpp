@@ -1,5 +1,6 @@
 #include "video.hpp"
 #include "json.hpp"
+#include "notes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -262,6 +263,8 @@ static void normalize(Share::Plan& plan)
     plan.fps = std::clamp(plan.fps, 1, 60);
 }
 
+constexpr int64_t kSelfApart = 28000;
+
 Share::Share(Plan plan, Send send, std::function<void()> began, std::function<void(std::string)> ended,
              std::function<void(std::string)> renewed, std::function<bool()> room, Coded coded)
   : plan_(std::move(plan)), send_(std::move(send)), began_(std::move(began)), ended_(std::move(ended)),
@@ -314,9 +317,20 @@ void Share::mirror(bool on, const std::string& key, int w, int h)
     });
 }
 
-// With mirror_m_ held.
+// With mirror_m_ held. Thirty a second are enough for oneself, and one that nobody can show yet is not even made: what it takes to make
+// it small is taken from the graphics card that draws the window.
 void Share::show_self(const AVFrame* f)
 {
+    if (!mirror_->wants()) {
+        mirror_late_ = kUnseen;
+        return;
+    }
+    if (now_us() - mirror_at_ < kSelfApart) {
+        mirror_late_ = kTooSoon;
+        return;
+    }
+    mirror_late_ = kInTime;
+    mirror_at_ = now_us();
     if (!f->hw_frames_ctx) return mirror_->offer(f, 0);
     AVFrame *here = av_frame_alloc(), *small = nullptr;
     // Small already when it leaves the card.
@@ -377,7 +391,7 @@ bool Share::open_encoder(int w, int h, int fps, int most, const AVFrame* like)
     }
     opened_for_ = wanted;
     if (codec_.exchange(p.codec) != p.codec && coded_) coded_(p.codec);
-    if (enc_) say("encoding %dx%d at %d kbit with %s", w, h, p.rate / 1000, enc_->name());
+    if (enc_) note("encoding %dx%d at %d kbit with %s for %d a second", w, h, p.rate / 1000, enc_->name(), fps);
     if (enc_ && told_encoder_ != enc_->name()) emit(Obj().s("on", "encoder").s("name", told_encoder_ = enc_->name()).b("card", enc_card_).done());
     return enc_ != nullptr;
 }
@@ -385,7 +399,7 @@ bool Share::open_encoder(int w, int h, int fps, int most, const AVFrame* like)
 // Another one is opened with the next picture. A card that fails gives way to the processor at once, and gets two more chances.
 void Share::encoder_failed()
 {
-    say("the encoder %s failed", enc_->name());
+    note("the encoder %s failed", enc_->name());
     if (enc_card_) {
         ++card_failed_;
         card_again_ = now_us() + 10000000;
@@ -471,24 +485,28 @@ void Share::run()
     }
     auto yuv = av_frame_alloc();
     AVFrame *src = av_frame_alloc(), *here = av_frame_alloc(), *small = nullptr;
-    // How long the steps take, for the log.
-    struct { int n = 0, offered = 0; int64_t scale = 0, scale_most = 0, encode = 0, encode_most = 0; } cost;
+    int w = 0, h = 0;
+    // How long the steps take, for the notes.
+    struct { int n = 0, offered = 0; int64_t since = now_us(), scale = 0, scale_most = 0, encode = 0, encode_most = 0; } cost;
     auto tell_cost = [&] {
-        if (cost.n) say("%d pictures of %d, scaled in %.1f ms (at most %.1f), encoded in %.1f ms (at most %.1f)", cost.n, cost.offered, cost.scale / 1e3 / cost.n,
-                        cost.scale_most / 1e3, cost.encode / 1e3 / cost.n, cost.encode_most / 1e3);
+        if (cost.n) note("%dx%d: %.0f pictures a second of %.0f, scaled in %.1f ms (at most %.1f), encoded in %.1f ms (at most %.1f)", w, h, cost.n * 1e6 / (now_us() - cost.since),
+                         cost.offered * 1e6 / (now_us() - cost.since), cost.scale / 1e3 / cost.n, cost.scale_most / 1e3, cost.encode / 1e3 / cost.n, cost.encode_most / 1e3);
         cost = {};
     };
     int64_t step = 1000000 / plan.fps, next = now_us(), began = next, last_key = 0, last_sent = 0;
     int still = 0, settled = 0;  // times the same picture was sent, and how often that brought hardly anything
-    int w = 0, h = 0;
     std::unique_lock lock(m_);
     while (!stop_ && !over) {
-        if (mirror_poked_.exchange(false)) {
+        if (bool soon = mirror_late_ == kTooSoon; mirror_poked_.exchange(false) || (soon && now_us() - offered_at_ > kSelfApart)) {
+            AVFrame* last = mirror_late_ != kInTime && newest_->width > 0 ? av_frame_clone(newest_) : nullptr;
             lock.unlock();
             {
                 std::lock_guard mirror_lock(mirror_m_);
                 if (mirror_) mirror_->flush();
+                if (mirror_ && last) show_self(last);
+                else if (!mirror_) mirror_late_ = kInTime;
             }
+            av_frame_free(&last);
             lock.lock();
             continue;
         }
@@ -564,7 +582,8 @@ void Share::run()
         bool due = have && (fresh_ || key_ || (still < plan.fps && settled < 3) || now_us() - last_sent > 1000000);
         int64_t now = now_us();
         if (!due) {
-            if (have) wake_.wait_for(lock, std::chrono::milliseconds(1000));
+            if (mirror_late_ == kTooSoon) wake_.wait_for(lock, std::chrono::milliseconds(30));
+            else if (have) wake_.wait_for(lock, std::chrono::milliseconds(1000));
             else wake_.wait(lock);
             continue;
         }
@@ -672,7 +691,7 @@ void Share::run()
             ++cost.n;
             cost.encode += now_us() - at;
             cost.encode_most = std::max(cost.encode_most, now_us() - at);
-            if (cost.n >= 600) tell_cost();
+            if (now_us() - cost.since > 10000000) tell_cost();
             if (was_fresh && yield_.add(enc_->coarse(), at, plan.fps)) say("%s gives way: %d", plan.clear ? "the pace" : "the size", yield_.level());
             settled = !was_fresh && size < size_t(std::min<int>(rate_, enc_rate_) / 8 / plan.fps / 10) ? settled + 1 : 0;
             if (!good) {

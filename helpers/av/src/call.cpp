@@ -17,6 +17,7 @@
 #include "direct.hpp"
 #include "doubled.hpp"
 #include "json.hpp"
+#include "notes.hpp"
 #include "os.hpp"
 #include "rtp.hpp"
 #include "sound.hpp"
@@ -481,6 +482,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     std::atomic<bool> crowded_{false}, was_crowded_{false};
     std::atomic<int> pictures_{0}, picture_bytes_{0}, stalls_{0}, stalled_ms_{0};  // since looked_at_
     int64_t looked_at_ = 0;
+    unsigned line_looks_ = 0;
     double ask_more_ = 1;
     uint64_t next_frame_id_ = 1;
     uint64_t pacer_active_fid_ = 0;
@@ -1689,6 +1691,7 @@ void Call::set_share_active(bool on)
     if (share_counted_ == on) return;
     share_counted_ = on;
     g_active_shares.fetch_add(on ? 1 : -1);
+    on ? notes_begin() : notes_end();
 }
 
 void Call::apply_rate()
@@ -1709,7 +1712,7 @@ void Call::look_at_encoder(int64_t now)
     looked_at_ = now;
     int pictures = pictures_.exchange(0), stalls = stalls_.exchange(0), stalled = stalled_ms_.exchange(0);
     double gave = picture_bytes_.exchange(0) * 8 / secs, may = cc_.target_bps() * 0.94;
-    say("line: %d of at most %d kbit, %.0f ms wait in it, %d pictures of %.0f kbit, asked for %.2f times%s, %d stalls of %d ms",
+    (++line_looks_ % 10 ? say : note)("line: %d of at most %d kbit, %.0f ms wait in it, %d pictures of %.0f kbit, asked for %.2f times%s, %d stalls of %d ms",
         cc_.target_bps() / 1000, cc_.ceiling_bps() / 1000, cc_.queue_ms(), pictures, gave / 1000, ask_more_, was_crowded_.exchange(false) ? ", crowded" : "", stalls, stalled);
     if (secs > 2 || pictures < 5) ask_more_ = 1;
     else {

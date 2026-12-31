@@ -2,6 +2,10 @@
 
 #include <dxgi.h>
 
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include "../card.hpp"
 #include "../encoder.hpp"
 #include "../util.hpp"
@@ -36,6 +40,29 @@ bool make_frames(AVBufferRef* card, AVBufferRef*& frames, int format, int w, int
     return false;
 }
 
+// Lanczos over three lobes, as wide as the step is, from `from` pixels to `to`: for each the first that is read, then its weights.
+std::vector<float> weights_for(int from, int to, int& reads)
+{
+    const double step = double(from) / to, wide = std::max(step, 1.0);
+    reads = int(std::ceil(6 * wide)) + 1;
+    std::vector<float> out;
+    out.reserve(size_t(to) * size_t(reads + 1));
+    std::vector<double> w(size_t(reads), 0.0);
+    for (int i = 0; i < to; ++i) {
+        const double center = (i + 0.5) * step;
+        const int first = int(std::ceil(center - 3 * wide - 0.5));
+        double all = 0;
+        for (int k = 0; k < reads; ++k) {
+            double x = std::abs(first + k + 0.5 - center) / wide;
+            w[size_t(k)] = x < 1e-6 ? 1 : x >= 3 ? 0 : 3 * std::sin(M_PI * x) * std::sin(M_PI * x / 3) / (M_PI * M_PI * x * x);
+            all += w[size_t(k)];
+        }
+        out.push_back(float(first));
+        for (double v : w) out.push_back(float(v / all));
+    }
+    return out;
+}
+
 class Shrink final : public CardScaler {
   public:
     ~Shrink() override
@@ -51,6 +78,11 @@ class Shrink final : public CardScaler {
     AVFrame* make(const AVFrame* from, int w, int h) override;
 
   private:
+    // The weights of one way, from so many pixels to so many.
+    struct Way {
+        Com<ID3D11ShaderResourceView> read;
+        int from = 0, to = 0, reads = 0;
+    };
     struct Paper {
         Com<ID3D11Texture2D> texture;
         Com<ID3D11ShaderResourceView> read;
@@ -63,6 +95,7 @@ class Shrink final : public CardScaler {
         explicit Turn(ID3D10Multithread* many) : m(many) { m->Enter(); }
         ~Turn() { m->Leave(); }
     };
+    bool way(Way& y, int from, int to);
     bool paper(Paper& p, int w, int h, DXGI_FORMAT format);
     void pass(ID3D11PixelShader* shader, ID3D11ShaderResourceView* from, ID3D11RenderTargetView* to, int w, int h, const float (&sizes)[4]);
     Com<ID3D11Device> device_;
@@ -71,6 +104,7 @@ class Shrink final : public CardScaler {
     Com<ID3D11VertexShader> whole_;
     Com<ID3D11PixelShader> across_, down_, y_, uv_;
     Com<ID3D11Buffer> sizes_;
+    Way across_way_, down_way_;
     Paper half_, small_;
     AVBufferRef* card_ = nullptr;
     AVBufferRef* frames_ = nullptr;
@@ -97,6 +131,27 @@ bool Shrink::open(const AVFrame* like)
     auto pixel = [&](const auto& code, Com<ID3D11PixelShader>& s) { return SUCCEEDED(device_->CreatePixelShader(code, sizeof code, nullptr, s.out())); };
     return SUCCEEDED(device_->CreateVertexShader(k_whole_vs, sizeof k_whole_vs, nullptr, whole_.out())) && pixel(k_across_ps, across_)
         && pixel(k_down_ps, down_) && pixel(k_y_ps, y_) && pixel(k_uv_ps, uv_) && SUCCEEDED(device_->CreateBuffer(&b, nullptr, sizes_.out()));
+}
+
+bool Shrink::way(Way& y, int from, int to)
+{
+    if (y.read && y.from == from && y.to == to) return true;
+    y = Way();
+    auto all = weights_for(from, to, y.reads);
+    D3D11_BUFFER_DESC b{};
+    b.ByteWidth = UINT(all.size() * sizeof(float));
+    b.Usage = D3D11_USAGE_IMMUTABLE;
+    b.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA is{all.data(), 0, 0};
+    Com<ID3D11Buffer> buffer;
+    D3D11_SHADER_RESOURCE_VIEW_DESC v{};
+    v.Format = DXGI_FORMAT_R32_FLOAT;
+    v.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    v.Buffer.NumElements = UINT(all.size());
+    if (FAILED(device_->CreateBuffer(&b, &is, buffer.out())) || FAILED(device_->CreateShaderResourceView(buffer.get(), &v, y.read.out()))) return false;
+    y.from = from;
+    y.to = to;
+    return true;
 }
 
 bool Shrink::paper(Paper& p, int w, int h, DXGI_FORMAT format)
@@ -160,7 +215,7 @@ AVFrame* Shrink::make(const AVFrame* from, int w, int h)
     if (SUCCEEDED(hr)) hr = device_->CreateRenderTargetView(target, &d, uv.out());
     if (SUCCEEDED(hr)) hr = device_->CreateShaderResourceView(reinterpret_cast<ID3D11Texture2D*>(from->data[0]), nullptr, source.out());
     bool scaled = from_w != w || from_h != h;
-    if (FAILED(hr) || (scaled && (!paper(half_, w, from_h, DXGI_FORMAT_R16G16B16A16_FLOAT) || !paper(small_, w, h, DXGI_FORMAT_R16G16B16A16_UNORM)))) {
+    if (FAILED(hr) || (scaled && (!way(across_way_, from_w, w) || !way(down_way_, from_h, h) || !paper(half_, w, from_h, DXGI_FORMAT_R16G16B16A16_FLOAT) || !paper(small_, w, h, DXGI_FORMAT_R16G16B16A16_UNORM)))) {
         av_frame_free(&f);
         return nullptr;
     }
@@ -170,10 +225,12 @@ AVFrame* Shrink::make(const AVFrame* from, int w, int h)
         c->IASetInputLayout(nullptr);
         c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         c->VSSetShader(whole_.get(), nullptr, 0);
-        float a = float(from_w) / float(w), b = float(from_h) / float(h);
         if (scaled) {
-            pass(across_.get(), source.get(), half_.draw.get(), w, from_h, {float(from_w), float(from_h), a, b});
-            pass(down_.get(), half_.read.get(), small_.draw.get(), w, h, {float(w), float(from_h), a, b});
+            auto weigh = [&](Way& y) { auto r = y.read.get(); c->PSSetShaderResources(1, 1, &r); };
+            weigh(across_way_);
+            pass(across_.get(), source.get(), half_.draw.get(), w, from_h, {float(from_w), float(from_h), float(across_way_.reads), 0});
+            weigh(down_way_);
+            pass(down_.get(), half_.read.get(), small_.draw.get(), w, h, {float(w), float(from_h), float(down_way_.reads), 0});
         }
         auto whole = scaled ? small_.read.get() : source.get();
         pass(y_.get(), whole, y.get(), w, h, {float(w), float(h), 1, 1});

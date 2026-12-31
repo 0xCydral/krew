@@ -18,6 +18,9 @@
 std::wstring wide(std::string_view text);
 std::string narrow(std::wstring_view text);
 
+// Who started us; 0 when that is not known (screens.cpp).
+DWORD parent_pid();
+
 // Holds one reference to a COM object.
 template <class T>
 class Com {

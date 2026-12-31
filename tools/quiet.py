@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What Krew does while nobody touches it: quiet.py KREW FOLDER [CASE...] [--check], on Linux.
+"""What Krew does while nobody touches it: quiet.py KREW FOLDER [CASE...] [--check], on Linux, and on Windows without --check.
 
 For each case it says how often in ten seconds the window's thread woke, placed everything, built the window, and showed
 it again with other pictures in it, and what the program's threads and
@@ -14,7 +14,10 @@ sys.argv = [sys.argv[0], *words[:2]]
 sys.path.insert(0, here)
 import calls  # reads its two words
 
-HZ = os.sysconf("SC_CLK_TCK")
+if calls.WINDOWS:
+    sys.argv = [sys.argv[0]]
+    import cost
+HZ = 0 if calls.WINDOWS else os.sysconf("SC_CLK_TCK")
 REST = 10
 # How often the window may be built in ten seconds, and its thread wake. Every ten seconds it looks after itself, also out of sight.
 LIMITS = {"still": (2, 8), "writing": (2, 8), "blur": (2, 8), "cover": (1, 30), "tray": (1, 8), "call": (3, 12), "callcover": (1, 32), "busy": (90, 320), "busyblur": (60, 250),
@@ -32,6 +35,16 @@ JOIN = """
     pick Join the call
     wait 3000
     move 700 420
+"""
+# One's own screen, shown to somebody who looks at it.
+SHOW = """
+    click 212 704
+    wait 2500
+    key right
+    wait 300
+    key enter
+    wait 5000
+    move 700 620
 """
 END = f"""
     wait 12000
@@ -56,6 +69,9 @@ PLAYS = {
     "watch": IN + JOIN + "pick Watch\nwait 2500\nmove 700 620",
     "direct": IN + JOIN + "pick Watch\nwait 9000\nmove 700 620",
     "large": IN + JOIN + "pick Watch\nwait 2500\nclick 660 170\nwait 900\nclick 660 300\nclick 660 300\nwait 1500\nmove 660 420\nblur",
+    "own": IN + JOIN + SHOW,
+    "ownwatch": IN + JOIN + "pick Watch\nwait 2500" + SHOW,
+    "owncover": IN + JOIN + SHOW + "blur\ndo cover",
     "watchcover": IN + JOIN + "pick Watch\nwait 2500\nblur\ndo cover",
 }
 
@@ -63,6 +79,9 @@ PLAYS = {
 def used(pid):
     """{thread: (name, seconds of processor, times it slept and woke)}"""
     out = {}
+    if calls.WINDOWS:
+        modules = cost.modules_of(pid)
+        return {t: (cost.thread_name(t, modules), u, n) for t, (u, n) in cost.threads_of({pid}).get(pid, {}).items()}
     try:
         for t in os.listdir(f"/proc/{pid}/task"):
             stat = open(f"/proc/{pid}/task/{t}/stat").read()
@@ -100,7 +119,7 @@ def chatter(r):
 
 def run(case):
     from server import Server  # noqa: F401  (calls has set the path)
-    talk, watch = case.startswith("talk"), case.startswith("watch") or case in ("large", "direct")
+    talk, watch, own = case.startswith("talk"), case.startswith("watch") or case in ("large", "direct", "ownwatch"), case.startswith("own")
     got, net, fakes, mine = {}, None, [], {"input": "quiet:"}
     env = lambda i: {"KREW_AV_TEST_OVERLAN": fakes[i].path, "KREW_AV_TEST_OVERLAN_EVERY_MS": "100"} if fakes else {}
     if case == "direct":
@@ -112,6 +131,8 @@ def run(case):
             fakes.append(calls.OverlanFake(state=calls.make_state((n, who, f"{top}{n}"), [{"id": 3 - n, "name": "Friend", "address": net.address(i, j), "online": True, "path": "direct", "rtt": 81, "loss": 0}])))
         mine["friends"] = [{"member": 2, "user": calls.ANA, "ok": True}]
 
+    mine_key = f"guild:{calls.HALL}:{calls.ROOM}:{calls.ME}"
+
     def told(r, op, d):
         if op == 4:
             r.let_in(d)
@@ -119,8 +140,12 @@ def run(case):
             r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=calls.ROOM, region="here", viewer_ids=[calls.ME], paused=False)
             r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + calls.ME, endpoint=r.voice.endpoint)
 
+        if op == 18:
+            r.event("STREAM_CREATE", stream_key=mine_key, rtc_server_id="910", rtc_channel_id=calls.ROOM, region="here", viewer_ids=[], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=mine_key, guild_id=None, token="tok-" + calls.ME, endpoint=r.voice.endpoint)
+
     def during(r):
-        r.voice.groups.update({"900": 899})
+        r.voice.groups.update({"900": 899, "910": 909})
         if "Join" in PLAYS[case]:
             calls.until(lambda: r.said(2))
             time.sleep(0.7)
@@ -137,12 +162,17 @@ def run(case):
             if watch:
                 r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
                 a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        if own:
+            got["live"] = calls.until(lambda: "910" in r.voice.rooms and calls.ME in r.voice.rooms["910"].conns, 25)
+            r.ana("910", group="909", kind="stream", id="theirs", who=a)
+            a.do("look", id="theirs", user=calls.ME, on=True, w=1920, h=1080)
+            r.event("STREAM_UPDATE", stream_key=mine_key, region="here", viewer_ids=[calls.ANA], paused=False)
         if case.startswith("busy"):
             threading.Thread(target=chatter, args=(r,), daemon=True).start()
         said = os.path.join(calls.shots, case + ".txt")
         calls.until(lambda: "begin" in open(said).read(), 40)
         time.sleep(0.5)
-        kids = [int(x) for x in os.popen(f"pgrep -P {r.p.pid}").read().split()]
+        kids = cost.children(r.p.pid) if calls.WINDOWS else [int(x) for x in os.popen(f"pgrep -P {r.p.pid}").read().split()]
         before, t0 = {p: used(p) for p in (r.p.pid, *kids)}, time.monotonic()
         time.sleep(REST - 1.5)
         seconds = time.monotonic() - t0
@@ -155,11 +185,14 @@ def run(case):
         if x: x.close()
     if case == "direct" and got.pop("way", []) != [True]:
         return f"{case:10} WRONG: it did not come straight", True
-    text = open(os.path.join(calls.shots, case + ".txt")).read()
+    if not got.pop("live", True):
+        return f"{case:10} WRONG: nothing was shown", True
+    text = open(os.path.join(calls.shots, case + ".txt"), errors="replace").read()
     m = re.search(r"rest: drawn (\d+) times, woke (\d+), laid out (\d+)(?:, shown again (\d+))?", text)
     if not m or "krew" not in got or "not done" in text or "not there" in text:
         return f"{case:10} WRONG: {text[-300:]!r}", True
     drew, woke, laid, shown = (int(x or 0) for x in m.groups())
+    if own: print(f"{case}: " + " | ".join(re.findall(r"encoding .*|\d+ pictures of .*|desktop sound.*|screen: .*", text)[-6:]))
     most = LIMITS.get(case)
     bad = bool(most) and (drew > most[0] or woke > most[1])
     # And it is as smooth as it was: thirty steps a second while somebody speaks, unless this computer cannot draw as fast, and every picture of a stream.

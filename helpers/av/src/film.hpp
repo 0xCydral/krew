@@ -21,6 +21,8 @@ class Film {
     // Takes the newest picture (its own reference). Shown now, or once the last one has been seen.
     void offer(const AVFrame* frame, int turned);
     void flush();
+    // Whether one offered now would be shown now. If not, `poke` is called once it would.
+    bool wants();
     void seen();
 
     static void seen(const std::string& key);  // by name, from the parent
@@ -37,7 +39,9 @@ class Film {
     int turned_ = 0;
     bool waiting_ = false;  // last_ has not been shown
     bool ready_ = true;     // the parent has taken what it was told of
+    bool asked_ = false;    // wants() said no
     bool told_ = false;
+    int64_t told_at_ = 0;   // of a picture, when
     Scaler scaler_;
     std::string path_, old_path_;
     uint8_t* map_ = nullptr;

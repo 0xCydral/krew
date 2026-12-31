@@ -23,6 +23,7 @@ extern "C" {
 #endif
 
 #include "json.hpp"
+#include "notes.hpp"
 #include "util.hpp"
 
 namespace {
@@ -169,8 +170,9 @@ void Film::seen()
     bool more;
     {
         std::lock_guard lock(m_);
+        if (!ready_) notes_answered(now_us() - told_at_);
         ready_ = true;
-        more = waiting_ || !old_path_.empty();
+        more = std::exchange(asked_, false) || waiting_ || !old_path_.empty();
     }
     if (more && poke_) poke_();
 }
@@ -195,6 +197,13 @@ void Film::offer(const AVFrame* f, int turned)
     turned_ = turned;
     waiting_ = true;
     if (ready_) show();
+}
+
+bool Film::wants()
+{
+    std::lock_guard lock(m_);
+    if (!ready_) asked_ = true;
+    return ready_;
 }
 
 void Film::flush()
@@ -311,5 +320,6 @@ void Film::show()
     word[3 + 2 * to] = uint32_t(h);
     __atomic_store_n(&word[1], to, __ATOMIC_RELEASE);
     ready_ = false;
+    told_at_ = now_us();
     emit(Obj().s("on", "frame").s("key", key_).i("w", w).i("h", h).done());
 }

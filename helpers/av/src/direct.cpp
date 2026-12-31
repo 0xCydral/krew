@@ -9,6 +9,7 @@
 #include <sodium.h>
 
 #include "json.hpp"
+#include "notes.hpp"
 #include "video.hpp"
 
 namespace direct {
@@ -752,6 +753,12 @@ int64_t Direct::play(int which, const Send& send)
         waits = std::max(waits, v->out.queue_ms());
     }
     s.waits = waits;
+    if (now_ - s.noted_at > 10 * kSecond) {
+        s.noted_at = now_;
+        int to = 0;
+        for (auto& [member, v] : viewers_) to += v->wants && v->stage == which;
+        note("straight to %d: %d kbit each, the line is %s, %d ms wait in it", to, bps / 1000, full ? "full" : "not full", waits);
+    }
     return wait;
 }
 

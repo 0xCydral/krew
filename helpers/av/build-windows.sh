@@ -128,6 +128,12 @@ cp -f "$DAVE/bin/libdave.dll" "$out/libdave.dll.$$"
 mv -f "$out/libdave.dll.$$" "$out/libdave.dll"
 mv -f "$exe" "$out/krew-av.exe"
 
+# For a card that has never been tried: test/card_sim.cpp says what sharing costs there.
+if [ -n "${AV_CARD_SIM:-}" ]; then
+    rest=$(printf '%s\n' $objects | grep -v '/main\.o$')
+    $CXX $flags $inc "$here/test/card_sim.cpp" $link $rest -o "$out/card_sim.exe" "$DAVE/lib/libdave.lib" $libs $winlibs
+fi
+
 # Without them a share quietly costs the processor what the graphics card would do for nothing, so it is said, last.
 have=
 for e in h264_nvenc h264_amf h264_mf; do grep -aq "$e" "$LIBS/lib/libavcodec.a" && have="$have $e"; done

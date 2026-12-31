@@ -189,6 +189,9 @@ class Share {
     std::mutex mirror_m_;  // never taken while holding m_
     std::unique_ptr<Film> mirror_;
     std::atomic<bool> mirror_poked_{false};
+    enum Late { kInTime, kUnseen, kTooSoon };  // why the newest picture was not shown to ourselves: the last one is not looked at yet, or has just come
+    std::atomic<Late> mirror_late_{kInTime};
+    int64_t mirror_at_ = 0;  // with mirror_m_ held
     std::atomic<bool> key_{true};
     std::atomic<int> quality_{100};
     std::atomic<double> pixels_{0};

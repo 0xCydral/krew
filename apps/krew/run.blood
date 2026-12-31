@@ -114,7 +114,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         let l2 = fork { load_worker(site, home, loads, news) }
         let vault = fork { secret_worker(home, secrets, done, news) }
         let door = fork { door_worker(site, home, knocks, news) }
-        let ear = fork { av_worker(av, news) }
+        let ear = fork { av_worker(home, av, news) }
         let eye = fork { note_worker(notes, news) }
         let pen = fork { spell_worker(home, spells, news) }
         let voice = fork { speech_worker(speaks, news) }

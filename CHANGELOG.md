@@ -2,6 +2,16 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.8
+
+- **Krew no longer gets slow while you share your screen on a small graphics chip**, such as the one in many processors. For every size that somebody gets, and
+  for the small picture you see yourself, Krew makes the screen smaller on the graphics card. That took so much that such a chip was full, and the window, which it
+  draws too, crawled. Now it takes a fraction for the same picture. Your own small picture is only made when the window can show it, thirty times a second at most.
+- **AMD: a line that changes no longer starts the encoder anew**, which cost a large picture and a short stop each time. And AV1, for friends who get your screen
+  straight, never worked on AMD, as Krew asked for it with a wrong word.
+- While you share, Krew notes every ten seconds what that costs in `share.txt`, in `%LOCALAPPDATA%\krew` (`~/.cache/krew` on Linux): how busy the processor, the graphics
+  cards and the line are, which encoder works and how long the window takes. No names of people, windows or programs, and it goes nowhere: it is for when something is slow.
+
 ## 0.9.7
 
 - **A call no longer turns down everything else on Windows.** Windows lowers all other programs, by 80 % unless told otherwise, as long as a program plays

@@ -248,6 +248,9 @@ void tidy()
 void return_memory() { malloc_trim(0); }
 void exit_now(int code) { _exit(code); }
 
+std::string computer_told() { return "Linux"; }
+std::string load_told() { return "the load is not measured here"; }
+
 int64_t unix_us()
 {
     timeval t;

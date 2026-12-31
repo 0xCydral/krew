@@ -60,28 +60,6 @@ std::vector<Monitor> monitors()
     return all;
 }
 
-DWORD parent_pid()
-{
-    static const DWORD found = [] {
-        DWORD self = GetCurrentProcessId(), parent = 0;
-        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snap != INVALID_HANDLE_VALUE) {
-            PROCESSENTRY32W e{};
-            e.dwSize = sizeof e;
-            if (Process32FirstW(snap, &e))
-                do {
-                    if (e.th32ProcessID == self) {
-                        parent = e.th32ParentProcessID;
-                        break;
-                    }
-                } while (Process32NextW(snap, &e));
-            CloseHandle(snap);
-        }
-        return parent;
-    }();
-    return found;
-}
-
 bool is_cloaked(HWND hwnd)
 {
     using Getter = HRESULT(WINAPI*)(HWND, DWORD, PVOID, DWORD);
@@ -347,6 +325,28 @@ AVFrame* capture_window(const ScreenItem& item, int box_w, int box_h)
 }
 
 } // namespace
+
+DWORD parent_pid()
+{
+    static const DWORD found = [] {
+        DWORD self = GetCurrentProcessId(), parent = 0;
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W e{};
+            e.dwSize = sizeof e;
+            if (Process32FirstW(snap, &e))
+                do {
+                    if (e.th32ProcessID == self) {
+                        parent = e.th32ParentProcessID;
+                        break;
+                    }
+                } while (Process32NextW(snap, &e));
+            CloseHandle(snap);
+        }
+        return parent;
+    }();
+    return found;
+}
 
 HMONITOR screen_monitor(int number)
 {

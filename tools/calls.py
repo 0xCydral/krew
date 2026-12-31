@@ -93,7 +93,7 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole", "rested") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole", "rested", "watch", "large") or WINDOWS and name.startswith("own") else None
         # As wide as the picture of Linux' made-up screen, so that all stands in the same place, and always moving.
         if WINDOWS and name.startswith("straight"): self.window = TestWindow(width=640, height=360, busy=True)
         if self.window and name == "rested": self.window.close(); self.window = TestWindow(animate=True)

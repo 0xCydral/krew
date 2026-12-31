@@ -787,6 +787,33 @@ def own_camera():
     a.close()
 
 @test
+def own_last():
+    """Of pictures that come fast and then stop one sees the last oneself, though not every one is shown."""
+    s = server(dave=0); a = person("1", env={"KREW_AV_TEST_STILL": "1"}); join(a, s)
+    a.do("look", id="c", user="1", on=True, w=640, h=640)
+    a.do("camera", id="c", on=True, device="", w=640, h=360, fps=60)
+    a.wait(on="frame", key="call:c:1"); time.sleep(0.5)
+    # The white square of the first two ends before this place, that of the third does not.
+    is_colour(a.colour("call:c:1", 57.5 / 640, .5), (255, 255, 255), 60)
+    a.close()
+
+@test
+def share_notes():
+    """While something is shown it is noted what that costs, without anybody's name or number; before and after nothing is."""
+    s = server(dave=0); a = person("1"); join(a, s); time.sleep(0.3)
+    ok(not a.all(since=0, on="note"), "noted before anything was shown")
+    a.do("look", id="c", user="1", on=True, w=320, h=320)
+    a.do("camera", id="c", on=True, device="", w=640, h=360, fps=30)
+    ok("begins:" in a.wait(on="note")["text"])
+    e = a.wait(on="note", timeout=14, text=lambda t: "the window took" in t)
+    all_ = [x["text"] for x in a.all(since=0, on="note")]
+    print("note: " + all_[-1][:200])
+    ok(all(re.match(r"\d\d:\d\d:\d\d ", t) for t in all_) and not any(re.search(r"\d{9}", t) for t in all_), all_)
+    a.do("camera", id="c", on=False); a.wait(on="dark"); time.sleep(0.3); a.mark(); time.sleep(11)
+    ok(not a.all(on="note"), "noted after it was over")
+    a.close()
+
+@test
 def camera_plain():
     camera_checks(0)
 
@@ -2776,7 +2803,7 @@ def main():
     default_jobs = min(4, max(2, (os.cpu_count() or 4) // 4)) if WINDOWS else 10
     room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
     heavy_room = threading.Semaphore(1) if WINDOWS else None
-    heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share",
+    heavy = {"other_codecs", "camera", "own_camera", "own_last", "camera_plain", "call_junk", "screen_share", "window_share",
              "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "sound_once", "others_stay_loud", "stream_sound", "stream_sound_whole", "stream_sound_large", "stream_sound_clocks"}
     def go(name):
         if name in skip:
